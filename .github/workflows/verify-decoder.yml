@@ -1,9 +1,19 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Read-only release check. Nothing here publishes a release.
+# A read-only check. No credentials are persisted in either checkout.
 name: Verify decoder source
 
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release_build:
+        type: boolean
+        default: false
+    outputs:
+      source_id:
+        value: ${{ jobs.rebuild.outputs.source_id }}
+      source_sha256:
+        value: ${{ jobs.rebuild.outputs.source_sha256 }}
 
 permissions:
   contents: read
@@ -13,18 +23,24 @@ jobs:
     if: github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      source_id: ${{ steps.upload.outputs.artifact-id }}
+      source_sha256: ${{ steps.compare.outputs.source_sha256 }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Save the public branch history for offline development
+      - name: Save public history for offline development on standalone runs
+        if: ${{ !inputs.release_build && !github.event.repository.private }}
         run: |
           git bundle create "$RUNNER_TEMP/Watchkeeper.bundle" HEAD
           git bundle verify "$RUNNER_TEMP/Watchkeeper.bundle"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !inputs.release_build && !github.event.repository.private }}
         with:
           name: public-git-history
           path: ${{ runner.temp }}/Watchkeeper.bundle
@@ -39,6 +55,7 @@ jobs:
           persist-credentials: false
 
       - name: Rebuild the decoder and require the exact embedded WebAssembly
+        id: compare
         shell: python
         run: |
           import base64, hashlib, json, os, re, shutil, subprocess, zipfile
@@ -52,8 +69,9 @@ jobs:
           def require(ok, message):
               if not ok:
                   raise RuntimeError(message)
+
           src = Path('decoder').resolve()
-          commit = subprocess.check_output(['git', '-C', src, 'rev-parse', 'HEAD'], text=True).strip()
+          commit = subprocess.check_output(['git','-C',src,'rev-parse','HEAD'], text=True).strip()
           require(commit == 'ebed82851988add824e092dc4db320c8fa39aaca', 'Unexpected source revision')
           require(json.loads((src/'package.json').read_text())['version'] == '2.0.0', 'Unexpected version')
           run('npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund')
@@ -63,34 +81,30 @@ jobs:
           expected = 'be3ceea0fc7b4a9ea24715781ea55de9645964a8f2347a1b06c0c859a2eb4bcd'
           require(len(module) == 92143 and sha(module) == expected, 'Unexpected npm payload')
           require(expected in Path('desktop/parser/build.cjs').read_text(), 'Unexpected parser pin')
-          # Linux x86_64 archives and checksums from emsdk bazel/revisions.bzl.
-          tools = [
-              ('3.1.48','694434b6d47c5f6eff2c8fbd9eeb016c977ae9dc','689fffcb60f93a60a7bb52cc205ead43ab31f252753cfef39ae2074f6a442634'),
-              ('3.1.49','bd0a2e230466dadb36efc71aa7271f17c6c35420','18f452f8bdcd13e0d3a65c569180d1b83579775eadb8069cb32bca1f2e751751'),
-              ('3.1.47','39ade279e75e6d17dd6b7eb9fba2006e61fe966b','bdc50abe5c7d4b4f14acea4ec36b270e86770cea2da4b0c393b80a692dc7eb7a')]
-          for version, revision, digest in tools:
-              folder = Path(os.environ['RUNNER_TEMP'])/version
-              folder.mkdir()
-              url = 'https://storage.googleapis.com/webassembly/emscripten-releases-builds/linux/'+revision+'/wasm-binaries.tar.xz'
-              archive = folder/'sdk.tar.xz'
-              run('curl','-fsSL','--retry','3','--max-time','180',url,'-o',archive)
-              with archive.open('rb') as f:
-                  require(hashlib.file_digest(f, 'sha256').hexdigest() == digest, 'SDK checksum mismatch')
-              run('tar','-xf',archive,'-C',folder)
-              em = next(folder.rglob('emscripten/emcmake')).parent
-              config = folder/'.emscripten'
-              config.write_text('LLVM_ROOT = '+repr(str(em.parent/'bin'))+'\nBINARYEN_ROOT = '+repr(str(em.parent))+'\nNODE_JS = ['+repr(shutil.which('node'))+']\n')
-              env = dict(os.environ, EM_CONFIG=str(config), PATH=str(em)+os.pathsep+os.environ['PATH'])
-              build = folder/'build'
-              run(str(em/'emcc'),'--version',env=env)
-              run(str(em/'emcmake'),'cmake','-B',build,'-DCMAKE_BUILD_TYPE=Release',cwd=src,env=env)
-              run('cmake','--build',build,cwd=src,env=env)
-              rebuilt = payload(build/'ooz.js')
-              print('Emscripten',version,len(rebuilt),'bytes',sha(rebuilt),flush=True)
-              if rebuilt == module:
-                  break
-          else:
-              raise RuntimeError('No matching toolchain. Do not publish this binary.')
+
+          # Linux x86_64 archive and checksum from emsdk bazel/revisions.bzl.
+          version = '3.1.48'
+          revision = '694434b6d47c5f6eff2c8fbd9eeb016c977ae9dc'
+          digest = '689fffcb60f93a60a7bb52cc205ead43ab31f252753cfef39ae2074f6a442634'
+          folder = Path(os.environ['RUNNER_TEMP'])/version
+          folder.mkdir()
+          url = 'https://storage.googleapis.com/webassembly/emscripten-releases-builds/linux/'+revision+'/wasm-binaries.tar.xz'
+          archive = folder/'sdk.tar.xz'
+          run('curl','-fsSL','--retry','3','--max-time','180',url,'-o',archive)
+          with archive.open('rb') as f:
+              require(hashlib.file_digest(f, 'sha256').hexdigest() == digest, 'SDK checksum mismatch')
+          run('tar','-xf',archive,'-C',folder)
+          em = next(folder.rglob('emscripten/emcmake')).parent
+          config = folder/'.emscripten'
+          config.write_text('LLVM_ROOT = '+repr(str(em.parent/'bin'))+'\nBINARYEN_ROOT = '+repr(str(em.parent))+'\nNODE_JS = ['+repr(shutil.which('node'))+']\n')
+          env = dict(os.environ, EM_CONFIG=str(config), PATH=str(em)+os.pathsep+os.environ['PATH'])
+          build = folder/'build'
+          run(str(em/'emcc'),'--version',env=env)
+          run(str(em/'emcmake'),'cmake','-B',build,'-DCMAKE_BUILD_TYPE=Release',cwd=src,env=env)
+          run('cmake','--build',build,cwd=src,env=env)
+          rebuilt = payload(build/'ooz.js')
+          print('Emscripten',version,len(rebuilt),'bytes',sha(rebuilt),flush=True)
+          require(rebuilt == module, 'Decoder mismatch. Do not publish this binary.')
           run('git','-C',src,'diff','--exit-code','HEAD','--')
           out = Path('ooz-wasm-2.0.0-source.zip').resolve()
           run('git','-C',src,'archive','--format=zip','--prefix=ooz-wasm-2.0.0/','-o',out,commit)
@@ -117,11 +131,14 @@ jobs:
           with zipfile.ZipFile(out,'a',zipfile.ZIP_DEFLATED) as z:
               z.writestr('REBUILD.md', instructions)
               z.write('.github/workflows/verify-decoder.yml','verify-decoder.yml')
-          print('Decoder source ZIP',sha(out.read_bytes()))
+          source_sha = sha(out.read_bytes())
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              f.write(f'source_sha256={source_sha}\n')
           with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
-              f.write(f'All {len(module)} decoder bytes matched using Emscripten {version} at commit {commit}.\n\nModule SHA-256 {expected}\n\nSource ZIP SHA-256 {sha(out.read_bytes())}\n')
+              f.write(f'All {len(module)} decoder bytes matched using Emscripten {version} at commit {commit}.\n\nModule SHA-256 {expected}\n\nSource ZIP SHA-256 {source_sha}\n')
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
         with:
           name: verified-decoder-source
           path: ooz-wasm-2.0.0-source.zip
