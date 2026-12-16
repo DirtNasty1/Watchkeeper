@@ -1,0 +1,82 @@
+# Watchkeeper
+
+An unofficial, open-source second-monitor companion for **The Last Caretaker** on Windows. Watchkeeper follows your position, vessel, quests and inventory while you play. It reads local data and keeps your notes, pins and travel history in the viewer profile.
+
+The chart works from saves. For live tracking, install the optional Lua mod on a compatible UE4SS setup. Distant containers can still show saved counts. Check each source label before relying on a total.
+
+This repository contains source code. To try it without compiling the Windows desktop app, use the local viewer below. For navigation, controls and storage details see [the player guide](README.txt).
+
+## Check for updates
+
+Click **Check for updates** at the bottom of the viewer. It shows your installed version, checks the project's public GitHub releases, including betas, and offers the Windows ZIP and notes for a newer build. Checks only run on demand. They send a request for the public release list to GitHub without including game data. The viewer never installs a download.
+
+A release build already knows its repository. If you built the viewer locally, enter the publisher's GitHub repository link once, or pass `-Repository owner/Watchkeeper` to the Windows build script. Only use a project you trust. For first-time setup and publishing, see [Publishing an update](RELEASES.md) in the source archive.
+
+## Dashboard layouts
+
+In Chart, choose **Sailing**, **Aboard** or **Explore** and click **Edit layout**. Drag a tile to reposition it, or drag either bottom corner to change its dimensions. This includes the map. **Panels** lets you add or remove other information, including ship storage and pinned quests. When a tile would overlap another, Watchkeeper swaps them if they fit, or moves the other tile to an open space. Scroll to reach tiles below the window.
+
+**Save layout** remembers just this view on this device. **Cancel** keeps the previous layout. **Reset** followed by **Save layout** restores the original view. Undo is available during editing. Focus a tile and use the arrow keys to move it, or Shift + arrows to resize it. Ctrl+S saves, Ctrl+Z undoes and Escape cancels. Auto picks up the appropriate layout as your activity changes. The editor keeps its original view until you finish. Watchkeeper animates view changes unless your system requests reduced motion.
+
+## Ship locator and exploration
+
+Explore gives the chart about 38% of a wide window. Your pack and objectives sit beside nearby locations and the return route. Smaller windows stack the sections.
+
+Choose **Storage → All items**, search for an item and select **Locate on ship** beside the box you want. The gold marker shows that box from above and from the side. You can also use **Aboard → Boxes → Locate**. The diagram is a schematic. Height cues help distinguish nearby boxes. Check the position label separately from the item count. A moving ship can use the last saved attachment while item counts continue to refresh. Shore storage still uses the world chart.
+
+## Try the local viewer
+
+Install [Node.js](https://nodejs.org/) with npm. Use Node 24 LTS for the tested setup. In a terminal at the project root, run these commands.
+
+```powershell
+npm.cmd ci --ignore-scripts --no-audit --no-fund
+npm.cmd run build
+npm.cmd start
+```
+
+The first command restores the pinned decoder. The build generates the desktop parser and Lua mod. The viewer opens at [127.0.0.1:47637](http://127.0.0.1:47637) and listens only on this computer. Stop the local server with Ctrl+C. After setup you can also use `Start Watchkeeper.cmd`.
+
+The viewer looks under `%LOCALAPPDATA%\Voyage\Saved`. To override paths in the local server, copy `settings.example.json` to `settings.json`. Keep personal settings out of version control.
+
+## Build the Windows desktop app
+
+Run the dependency and build commands above. Use Windows with the .NET Framework 4.8 desktop assemblies, Visual Studio 2022 Build Tools with Roslyn, and the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). For the SDK, extract the [Microsoft.Web.WebView2 NuGet package](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.2903.40) outside this project and provide its folder.
+
+```powershell
+.\desktop\build.ps1 -WebView2Sdk 'C:\SDKs\Microsoft.Web.WebView2.1.0.2903.40'
+```
+
+Replace that example path with the folder containing `lib` and `runtimes`. Use `-BuildTools` to specify a different Visual Studio installation. For a local development build, omitting `-WebView2Sdk` uses the assemblies in Visual Studio when present. The build writes to `dist\Watchkeeper`. Keep the files together and open `Watchkeeper.exe`. Users of the compiled desktop version do not need Node.
+
+The desktop viewer checks Steam libraries for the game. To override diagnostics set `WATCH_GAME` to the outer Voyage folder before starting the viewer. Save and live data are read independently of game detection.
+
+## Add live tracking
+
+1. Back up your saves and close the game. Check that your [game-specific UE4SS loader](https://www.nexusmods.com/thelastcaretaker/mods/4?tab=files) works with your game build. Game updates can break mods.
+2. After `npm.cmd run build`, copy the generated `optional\Watchkeeper` folder into `Voyage\Binaries\Win64\ue4ss\Mods` beneath the outer game directory. Keep the other mods and loader settings intact.
+3. To start the Windows viewer with the game, put the desktop build in `%LOCALAPPDATA%\Programs\Watchkeeper` and copy `optional\WatchkeeperAutoOpen` into the same Mods directory. This optional script starts that executable. Use the manual shortcut if your profile path contains characters the launcher declines.
+4. Load a world and open the connection panel. Position can update up to ten times per second. Inventory, resources and quest data refresh about every two seconds when available. The Auto dashboard switches between Sailing, Aboard and Explore.
+
+The bridge writes `watchkeeper.json` and `watchkeeper-inventory.json` beside the game's SaveGames folder. To uninstall, close the game and remove only the Watchkeeper mod folders you added and any activation entries you created. Do not remove a shared loader.
+
+## Run the checks
+
+```powershell
+npm.cmd test
+```
+
+The suite generates its own fixtures and uses a temporary profile. It covers map rotation, dashboards, cargo transfers, the local server and both save parsers. For the optional read-only comparison against your own saves, run `npm.cmd run test:saves` after building. Never attach saves, profiles or tracking files to a public report. Include the game build, loader version, viewer type, expected result and steps to reproduce instead.
+
+## Make a source archive
+
+Run `.\package-source.ps1` in PowerShell. It packages the maintained source files and documentation under `dist` and verifies each archive entry. Review any new files before adding them to the list. The npm private flag prevents accidental registry publishing and has no effect on the open-source license.
+
+## License
+
+Copyright (C) 2026 Watchkeeper contributors
+
+The original Watchkeeper code, interface, tests and mods are free software. You can redistribute and modify them under version 3 of the GNU General Public License or, at your option, any later version. Watchkeeper comes without warranty, including any implied warranty of merchantability or fitness for a particular purpose.
+
+SPDX-License-Identifier: GPL-3.0-or-later
+
+See [LICENSE](LICENSE) for the full terms and [third-party notices](THIRD_PARTY.md) for dependency sources, credits and binary release notes. This project is independent of Channel 37. The game's names and trademarks belong to their owners.

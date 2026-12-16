@@ -1,0 +1,244 @@
+'use strict';
+// node test-helm.cjs [optional-save-directory-or-file]
+// No UI, network, game process, file changes or player-specific fixtures.
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const {parseSaveAsync} = require('./save.cjs');
+require('./helm.js');
+const H = globalThis.Helm;
+const point = (x, y, yaw) => ({x,y,yaw});
+const close = (actual, expected) => assert(Math.abs(actual-expected) < 1e-7,
+  'Expected ' + expected + ', got ' + actual);
+const tick = (sec, player, boat, vessel, session='a') =>
+  ({at:sec*1000, player, boat, vessel, session});
+const east = point(0,0,0);
+const north = point(0,0,-90);
+const sea = point(0,0);
+
+test('UE yaw converts to geographic bearings, including negative and wrapped turns', () => {
+  assert.deepEqual([-90,0,90,180,-180,270,630].map(yaw => H.yaw({yaw})),[0,90,180,270,270,0,0]);
+  for (const yaw of [undefined, null, NaN, Infinity, '12']) assert.equal(H.yaw({yaw}),null);
+  assert.equal(H.angle(-721),359);
+  close(H.distance(point(.1,.1),point(.4,.5)),50);
+  assert.equal(H.distance(null,sea),Infinity);
+});
+
+test('Vessel heading follows the bow even when drifting sideways or reversing', () => {
+  const player = point(.04,0,135);
+  const prev = H.sample(tick(0,player,east,{driving:true}));
+  const h = H.sample(tick(1,player,point(-.12,0,0),{driving:true,yaw:-90,speed:14}),prev);
+  assert.equal(h.driving,true);
+  assert.equal(h.heading,0);
+  assert.equal(H.yaw(h.nav),0);
+  assert.equal(h.speed,14);
+  assert.equal(h.estimated,false);
+  assert.equal(h.auto,false);
+  assert.equal(h.nav.x,-.12);
+  const noVesselYaw = H.sample(tick(2,player,point(-.24,0,0),{driving:true}),h);
+  assert.equal(noVesselYaw.heading,90);
+  close(noVesselYaw.speed,12);
+  close(noVesselYaw.smooth,12*.33+14*.67);
+});
+
+test('Explicit controls take precedence over proximity and automatic selection', () => {
+  const player = point(.07,0,90);
+  const foot = tick(1,player,north,{driving:false});
+  const helm = tick(1,player,north,{driving:true});
+  assert.equal(H.sample(foot).driving,false);
+  assert.equal(H.sample(helm).driving,true);
+  const forcePlayer = H.sample(helm,null,'player');
+  assert.equal(forcePlayer.nav,player);
+  assert.equal(forcePlayer.heading,180);
+  assert.equal(forcePlayer.driving,false);
+  assert.equal(forcePlayer.auto,false);
+  const forceBoat = H.sample(foot,null,'boat');
+  assert.equal(forceBoat.heading,0);
+  assert.equal(forceBoat.driving,true);
+  assert.equal(forceBoat.auto,false);
+  assert.equal(H.sample(tick(1,player,null,{driving:true}),null,'boat').nav,player);
+  assert.equal(H.sample(null),null);
+  assert.equal(H.sample({boat:north}),null);
+});
+
+test('Automatic mode detects sustained shared motion, then follows a distant player', () => {
+  let h = null;
+  for (let s=0; s<=2; s++) {
+    h = H.sample(tick(s,point(s*.1,.08,180),point(s*.1,0,0)),h);
+    assert.equal(h.auto,true);
+    assert.equal(h.driving,s>=2);
+  }
+  close(h.speed,10);
+  assert.equal(h.heading,90);
+  const away = H.sample(tick(3,point(.3,.5,180),point(.3,0,0)),h);
+  assert.equal(away.driving,false);
+  assert.equal(away.heading,270);
+  // Nearby equal-speed motion in opposite directions is not a shared ride.
+  let other;
+  for (let i=0;i<3;i++) {
+    other=H.sample(tick(i,point(.1-.01*i,0),point(.01*i,0)),other);
+    assert.equal(other.driving,false);
+  }
+});
+
+test('Missing yaw uses travel direction, holds a stationary heading and rejects stale jumps', () => {
+  const drive = {driving:true};
+  const start = H.sample(tick(0,sea,sea,drive));
+  assert.equal(start.heading,null);
+  const underway = H.sample(tick(1,sea,point(0,.08),drive),start);
+  assert.equal(underway.estimated,true);
+  assert.equal(underway.heading,180);
+  close(underway.speed,8);
+  const stopped = H.sample(tick(2,sea,point(0,.08),drive),underway);
+  assert.equal(stopped.heading,180);
+  assert.equal(stopped.smooth,0);
+  for (const next of [tick(2,sea,sea,drive),tick(1,sea,sea,drive),
+    tick(9,sea,sea,drive),tick(3,sea,sea,drive,'new')]) {
+    const h = H.sample(next,stopped);
+    assert.equal(h.speed,null);
+    assert.equal(h.heading,null);
+  }
+  const jump = H.sample(tick(3,sea,point(90,0),drive),stopped);
+  assert.equal(jump.speed,null);
+  assert.equal(jump.smooth,null);
+  const walking = H.sample(tick(4,point(0,.015),null),H.sample(tick(3,sea,null)));
+  close(walking.smooth,1.5);
+});
+
+test('Short samples keep the course at low speed and smooth ETA consistently', () => {
+  const start=H.sample(tick(0,sea,sea,{driving:true,speed:10}));
+  const drive={driving:true,speed:2};
+  let fast=start;
+  for(let i=1;i<=10;i++){
+    fast=H.sample(tick(i/10,sea,point(i*.002,0),drive),fast);
+    close(fast.heading,90);
+  }
+  close(fast.smooth,H.sample(tick(1,sea,point(.02,0),drive),start).smooth);
+});
+
+test('Course, shortest signed turn, ETA, arrival radius and region separation', () => {
+  for (const [dest,heading,turn] of [[point(0,-1),0,-90],[point(1,0),90,0],
+    [point(0,1),180,90],[point(-1,0),270,-180]]) {
+    const route = H.route(east,dest,2);
+    assert.deepEqual([route.to,route.turn,route.meters,route.seconds],[heading,turn,100,50]);
+  }
+  assert.equal(H.route(point(0,0,-91),point(0,-1),2).turn,1);
+  assert.equal(H.route(point(0,0,-89),point(0,-1),2).turn,-1);
+  assert.equal(H.route(sea,point(1,0),0).turn,null);
+  assert.equal(H.route(sea,point(1,0),.39).seconds,null);
+  assert.equal(H.route(sea,point(.049,0),1).arrived,true);
+  assert.equal(H.route(sea,point(0,-600),5),null);
+  assert.equal(H.route(null,sea,1),null);
+  assert.deepEqual([undefined,-1,12,60,70,3601].map(H.eta),['\u2014','\u2014','12s','1m','2m','1h 1m']);
+});
+
+test('Each tank independently prefers valid live values, including zero and expanded grids', () => {
+  const saved = {diesel:450,battery:5900};
+  const live = vessel=>({boat:sea,vessel});
+  const orig = H.tanks(saved,null);
+  assert.deepEqual(orig.diesel,{val:450,max:2000,fresh:false,grid:false});
+  assert.equal(orig.battery.max,6000);
+  assert.deepEqual(H.tanks(saved,{vessel:{diesel:0}}),orig);
+  for (const bad of [NaN,Infinity,-2,1e9,'7',null]) {
+    assert.deepEqual(H.tanks(saved,live({diesel:bad})).diesel,orig.diesel);
+  }
+  const mixed = H.tanks(saved,live({diesel:0,dieselMax:1000}));
+  assert.deepEqual(mixed.diesel,{val:0,max:1000,fresh:true,grid:false});
+  assert.deepEqual(mixed.battery,orig.battery);
+  const grid = H.tanks(saved,live({battery:8200,batteryScope:'grid',batteryMax:12000}));
+  assert.deepEqual(grid.battery,{val:8200,max:12000,fresh:true,grid:true});
+  assert.equal(H.tanks(saved,live({battery:300,batteryScope:'grid',batteryMax:50})).battery.max,null);
+  assert.equal(H.tanks({diesel:2700},null).diesel.max,null);
+  assert.equal(H.tanks(null,null).diesel.val,null);
+});
+
+test('Quest IDs, duplicates, invalid counters, bounds and sorting are validated', () => {
+  const q = {id:'DA_Quest_Log_1',status:'InProgress'};
+  for (const value of [null,{},[],[null],[q,q],Array(2049).fill(q),
+    [{...q,id:'DA_Quest_<tag>'}],[{...q,id:1}],[{...q,status:4}],[{...q,status:'foo&bar'}]]) {
+    assert.equal(H.quests(value),null);
+  }
+  const tasks = [null,{index:-1,value:1},{index:4096,value:0},{index:0,value:NaN},
+    {index:1,value:-1},{index:2,value:'9'},{index:3,value:12,goal:0,name:'x'.repeat(200)},
+    {index:0,value:0,goal:7,private:'ignored'}];
+  assert.deepEqual(H.quests([{...q,tasks}]),[{...q,tasks:[
+    {index:0,value:0,goal:7,name:''},{index:3,value:12,goal:null,name:'x'.repeat(150)}
+  ]}]);
+  assert.deepEqual(H.quests([q]),[{...q,tasks:[]}]);
+});
+
+test('Tracks ignore jitter, split on warp, pause, time reversal or restart and cap memory', () => {
+  const list = [];
+  const append = (at,x,session='boat') => H.addPoint(list,{nav:point(x,0),at,session,driving:true});
+  assert.equal(H.addPoint(list,null),false);
+  assert.equal(append(0,0),true);
+  assert.equal(append(1000,.015),false);
+  append(2000,.1);
+  append(3000,10);
+  append(4000,10.3);
+  append(20000,10.4);
+  append(19000,10.5);
+  append(20000,10.6,'new');
+  assert.deepEqual(list.map(p=>p.break),[true,false,true,false,true,true,true]);
+  const groups = H.summary(list);
+  assert.deepEqual(groups.map(g=>g.points),[2,2,1,1,1]);
+  close(groups.reduce((total,g)=>total+g.meters,0),40);
+  assert.deepEqual(H.summary([]),[]);
+  for (let i=0;i<12003;i++) append(i*1000,i*.04,'long');
+  assert.equal(list.length,12000);
+  const [retained] = H.summary(list);
+  assert.equal(retained.points,12000);
+  close(retained.meters,11999*4);
+  const switched=[];
+  for (const [x,at,driving] of [[0,0,false],[.1,0,false],[.2,1000,true],[.3,2000,true]]) {
+    H.addPoint(switched,{at,session:'one',driving,nav:point(x,0)});
+  }
+  close(H.summary(switched).reduce((n,g)=>n+g.meters,0),10);
+});
+
+const ctx = {window:{}};
+vm.runInNewContext(fs.readFileSync(path.join(__dirname,'ports.js'),'utf8'),ctx);
+const ports = Array.from(ctx.window.PORTS, ([name,x,y])=>({name,x,y}));
+test('Discovered locations link to chart names and aliases without inventing missing positions', () => {
+  const ids = ['Nomad_Tower','Sector_A_Warehouse_Storage','Habitat_Node_02','Lazarus_Complex',
+    'Unmapped_Harbor','Nomad_Tower'].map(id=>'DA_Location_'+id);
+  const rows=H.discoveries(ids,ports);
+  assert.deepEqual(rows.map(r=>r.name),['Nomads Tower','Central Warehouse Alpha',
+    'Habitat Node 02-23','Lazarus Complex','Unmapped Harbor']);
+  for (const row of rows.slice(0,4)) assert.equal(row.place,ports.find(p=>p.name===row.name));
+  assert.equal(rows[4].place,null);
+  assert.deepEqual(H.discoveries(null,ports),[]);
+  assert.equal(H.discoveries(['DA_Location_constructor'],ports)[0].place,null);
+});
+
+const home = process.env.USERPROFILE || '';
+const folder = process.argv[2] || process.env.WATCH_SAVES || path.join(home,'AppData','Local','Voyage','Saved','SaveGames');
+test('Local saves provide consistent storage distances and discovery links', async t=>{
+  if (!fs.existsSync(folder)) {
+    if (process.argv[2] || process.env.WATCH_SAVES) assert.fail('Requested saves not found');
+    return t.skip('No local saves');
+  }
+  const files=fs.statSync(folder).isFile()?[folder]:fs.readdirSync(folder,{recursive:true,withFileTypes:true})
+    .filter(f=>f.isFile()&&/(?:^|_)(AutoSave_)?\d+\.sav$/i.test(f.name))
+    .map(f=>path.join(f.parentPath||f.path,f.name));
+  assert(files.length>0);
+  for (const file of files) {
+    const before = fs.statSync(file);
+    const data = await parseSaveAsync(fs.readFileSync(file));
+    const ids = data.discovered.locations;
+    const places = H.discoveries(ids,ports);
+    assert.equal(places.length,new Set(ids).size);
+    for (const row of places) {
+      if (row.place) assert(Number.isFinite(H.distance(data.player,row.place)));
+    }
+    for (const box of data.inventory?.boxes || []) {
+      assert(Number.isFinite(H.distance(data.player,box)));
+      assert.equal(box.items.length,new Set(box.items.map(it=>it.id)).size);
+    }
+    if (data.quests.length) assert.equal(H.quests(data.quests)?.length,data.quests.length);
+    assert.equal(fs.statSync(file).mtimeMs,before.mtimeMs);
+  }
+  t.diagnostic('Checked '+files.length+' real saves without writing or exposing player data.');
+});

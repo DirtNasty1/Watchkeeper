@@ -1,0 +1,141 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+.editLayout{border-radius:6px;padding:6px 8px;gap:5px;color:#a6e3db;font-size:12px;white-space:nowrap;border:1px solid #376169;background:#122f37}
+.editLayout:hover{background:#19464c}
+.editLayout svg{width:15px;height:15px}
+#rail .dashView>.between{flex-wrap:wrap;column-gap:8px;row-gap:5px}
+#rail .dashView>.between h2{font-size:17px;gap:6px}
+#rail .dashView>.between .eyebrow{flex:1;font-size:10px;letter-spacing:.65px}
+#chart.exploring #rail .dashView>.between{flex:1}
+#chart.exploring #rail .dashView>.between .eyebrow{flex:0 1 auto}
+#chart.exploring #rail .dashView>.between .editLayout{margin-left:auto}
+@container exploreRail (max-width:750px){
+ #chart.exploring #rail .dashView .between{gap:6px}
+ #chart.exploring #rail .dashView .between .eyebrow{display:none}
+}
+@media(max-width:1100px){
+ #rail .dashView>.between h2{font-size:16px}
+ #rail .dashView>.between .eyebrow{letter-spacing:0}
+ #rail .dashView>.between .editLayout{padding:6px}
+}
+/* Custom views share one board. The first grid row stays above the tiles. */
+main#chart.layoutOn{
+ display:grid;grid-template-columns:repeat(24,minmax(0,1fr));grid-template-rows:auto;
+ align-content:start;gap:8px;padding:0 8px 8px;overflow:auto;overflow-anchor:none;
+ scrollbar-gutter:stable;scrollbar-color:#38616c transparent;scrollbar-width:thin;
+ scroll-padding:64px 0 12px;background:#07151e;isolation:isolate;
+}
+#chart.layoutOn #rail{display:contents}
+#chart.layoutOn #ocean.layoutCell{height:auto;min-height:0}
+#chart.layoutOn .layoutCell{
+ min-width:0;min-height:0;position:relative;overflow:hidden;
+ background:#0e202a;border:1px solid var(--border);border-radius:10px;
+}
+#chart.layoutOn .layoutCell[data-panel="return"]{background:linear-gradient(113deg,#123a3e,#102630);border-color:#28545d}
+#chart.layoutOn .layoutCell[data-panel="pinned"]{border-color:#37645f}
+#chart.layoutOn .layoutCell[data-panel="route"]{border-color:#715236}
+#layoutBar{
+ position:sticky;top:0;z-index:9;grid-column:1/-1;grid-row:1;
+ background:#0f242f;border-bottom:1px solid #2b4550;
+ padding:7px 16px;margin:0 -8px;box-shadow:0 4px 14px #00101850;
+}
+#layoutBar .dashView,.layoutEditBar,.layoutActions,.layoutName,#layoutBar h2{display:flex;align-items:center;gap:10px}
+#layoutBar .dashView,.layoutEditBar{justify-content:space-between;min-height:39px}
+#layoutBar .dashView>.between{display:contents}
+#layoutBar .dashView .eyebrow{margin-right:auto}
+#layoutBar h2{font-size:17px}
+#layoutBar .dashButtons{margin:0;width:clamp(285px,38vw,430px)}
+#layoutBar .dashButtons button{padding:7px 5px;font-size:13px;color:var(--soft);border-radius:5px}
+#layoutBar .dashButtons button:hover{color:var(--white)}
+#layoutBar .dashButtons button[aria-pressed=true]{background:#1c484e;box-shadow:inset 0 0 0 1px #367071;color:#90ffec}
+#layoutBar .editLayout{order:3;padding:9px 12px}
+.layoutName{font-size:16px;color:var(--white);font-weight:600}
+.layoutName svg{color:var(--mint)}
+.layoutName small{color:var(--soft);font-size:13px;font-weight:400;margin-left:7px}
+.layoutActions{gap:6px}
+.layoutActions button{font-size:13px;white-space:nowrap;min-height:35px;padding:6px 11px}
+.layoutActions button svg{width:16px;height:16px}
+.layoutActions .layoutText{color:#c0d7dd}
+#chart.layoutEditing{
+ background:radial-gradient(#214450 1px,transparent 1.2px) 0 0/16px 16px,#07151e;
+ user-select:none;
+}
+#chart.layoutEditing .layoutCell{border:1px solid #447580}
+#chart.layoutOn .layoutCell button:not(:hover){transition:none}
+#chart.layoutEditing .layoutContent{opacity:.76;pointer-events:none;scrollbar-width:none}
+#chart.layoutOn.layoutEditing #rail .layoutContent>.panel{padding-top:39px}
+#chart.layoutEditing #rail .layoutContent>.panel>:is(.between,h3):first-child{display:none}
+#chart.layoutEditing #rail .layoutContent{mask-image:linear-gradient(#000 calc(100% - 30px),transparent)}
+#chart.layoutEditing #ocean :is(.tools,#sea,#readout,.controls,#scale,#steer){visibility:hidden}
+#chart.layoutEditing #ocean>:not(#mapLayoutHandles){pointer-events:none}
+#mapLayoutHandles{display:contents}
+#chart.layoutEditing .layoutCell:is(:hover,:focus-within){border-color:#61ccbc}
+#chart.layoutEditing .layoutCell.layoutActive{
+ z-index:5;border-color:var(--mint);box-shadow:0 0 0 1px var(--mint),0 9px 18px #0006;
+}
+.layoutMove,.layoutSize{position:absolute;z-index:6;touch-action:none;transition:none;border-radius:8px}
+.layoutMove{inset:0;width:100%;height:100%;cursor:grab;align-items:start;justify-content:stretch;background:linear-gradient(#0c202865,transparent 47%)}
+.layoutMove .layoutGrip{
+ width:100%;background:#16343f;display:flex;align-items:center;gap:8px;color:#cfe5e9;
+ height:32px;padding:0 12px;border-bottom:1px solid #34606b;font-size:13px;font-weight:600;
+}
+.layoutGrip svg{color:#86c6ce;stroke-width:3}
+.layoutGrip span{font:11px var(--mono);color:#9cbbc5;margin-left:auto}
+.layoutMove:is(:hover,:focus-visible) .layoutGrip,.layoutActive .layoutGrip{background:#185052;color:#bcfff2}
+.layoutActive .layoutMove{cursor:grabbing}
+.layoutSize{width:31px;height:31px;color:#95e5dd;background:#153440;border:1px solid #457580;bottom:-1px;z-index:7}
+.layoutSize.right{right:-1px;cursor:nwse-resize;border-radius:10px 0 7px 0}
+.layoutSize.left{left:-1px;cursor:nesw-resize;border-radius:0 10px 0 7px}
+.layoutSize.left svg{transform:scaleX(-1)}
+.layoutSize:hover{background:#22595d}
+.layoutSize svg{width:16px;height:16px}
+.layoutDragging .layoutCell:not(.layoutActive){opacity:.76}
+#layoutPicker{width:min(510px,95vw);padding:22px}
+#layoutChoices{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:18px 0}
+#layoutChoices button{
+ justify-content:start;font-size:13px;background:#0b1923;border-radius:8px;padding:12px 10px;
+ color:#b5c6ce;border:1px solid #314b57;gap:9px;text-align:left;
+}
+#layoutChoices button[aria-pressed=true]{background:#113535;border-color:#397573;color:#b9f6ec}
+#layoutChoices button:hover{border-color:var(--mint)}
+#layoutChoices b{display:flex;margin-left:auto}
+#layoutChoices b svg{width:15px;height:15px}
+#layoutChoices [aria-pressed=true] b{color:var(--mint)}
+@media(max-width:885px){
+ .layoutName small{display:none}
+ #layoutBar .dashView{gap:7px}
+}
+@media(max-width:635px){
+ #layoutBar{padding:6px 8px}
+ #layoutBar .dashView,.layoutEditBar{flex-wrap:wrap;gap:5px}
+ #layoutBar .dashButtons{order:4;width:100%}
+ #layoutBar .editLayout{padding:5px}
+ .layoutActions{gap:3px}
+ .layoutActions button{padding:6px 7px;font-size:12px}
+ .layoutActions .primary svg,.layoutActions button[data-layout="panels"] svg{display:none}
+ #chart.layoutOn{scroll-padding-top:97px}
+}
+@media(max-width:440px){#layoutChoices{grid-template-columns:1fr}}
+
+/* Only activity switches opt in. The browser interpolates panel bounds
+   across the default sidebar, Explore columns and user-positioned tiles. */
+#chart.viewMotion #ocean{view-transition-name:wk-map}
+#chart.viewMotion :is(#layoutBar:not([hidden]),#rail>.dashView){view-transition-name:wk-mode}
+#chart.viewMotion :is(.layoutCell[data-panel="ship"],#rail>.shipPanel){view-transition-name:wk-ship}
+#chart.viewMotion :is(.layoutCell[data-panel="pack"],#rail>.packPanel,.explorePack>.packPanel){view-transition-name:wk-pack}
+#chart.viewMotion :is(.layoutCell[data-panel="nearby"],#rail>.nearPanel,.exploreNav>.nearPanel){view-transition-name:wk-nearby}
+#chart.viewMotion :is(.layoutCell[data-panel="return"],.exploreNav>.homePanel){view-transition-name:wk-return}
+#chart.viewMotion :is(.layoutCell[data-panel="tanks"],#rail>#tanks,.exploreNav>#tanks){view-transition-name:wk-tanks}
+#chart.viewMotion :is(.layoutCell[data-panel="voyage"],#rail>.voyagePanel,.exploreNav>.voyagePanel){view-transition-name:wk-voyage}
+#chart.viewMotion :is(.layoutCell[data-panel="pinned"],#rail>.pinned,.explorePack>.pinned){view-transition-name:wk-pinned}
+#chart.viewMotion :is(.layoutCell[data-panel="route"],#rail>.coursePanel,.exploreNav>.coursePanel){view-transition-name:wk-route}
+#chart.viewMotion :is(.layoutCell[data-panel="quests"],#rail>.activePanel,.explorePack>.activePanel){view-transition-name:wk-quests}
+::view-transition-group(*){animation-duration:550ms;animation-timing-function:cubic-bezier(.22,.72,.18,1)}
+::view-transition-group(root){animation-duration:200ms}
+::view-transition-old(*),::view-transition-new(*){height:100%;width:100%;object-fit:fill;animation-duration:360ms}
+::view-transition-new(*):only-child{animation:wkAppear 350ms 90ms ease-out both}
+::view-transition-old(*):only-child{animation:wkLeave 190ms ease-in both}
+@keyframes wkAppear{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes wkLeave{to{opacity:0;transform:translateY(7px)}}
+@media(prefers-reduced-motion:reduce){
+ ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation-duration:0s!important;animation-delay:0s!important}
+}

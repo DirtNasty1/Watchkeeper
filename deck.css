@@ -1,0 +1,53 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+.shipBoxRow{display:flex;gap:12px;align-items:center}
+.shipBoxRow+.shipBoxRow{border-top:1px solid var(--line)}
+.shipBoxRow .shipLocate{font-size:12px;color:var(--mint);gap:5px;flex:none;padding:8px}
+.shipBoxRow .shipLocate:hover{background:#174039;border-radius:7px}
+#locator{padding:0;width:min(748px,96vw);max-height:94dvh;overflow:auto;overscroll-behavior:contain;background:#0e202b;scrollbar-width:thin}
+.deckLayout{padding:0 22px}
+.deckHead,.deckFoot,.deckMeta,.deckMatch,.deckRange{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.deckHead,.deckFoot{padding:16px 0;background:#0e202b;position:sticky;z-index:2}
+.deckHead{top:0;border-bottom:1px solid var(--border)}
+.deckHead h2{font-size:21px;margin:4px 0 0;overflow-wrap:anywhere}
+.deckHead .icon{flex:none;border:1px solid var(--border);border-radius:8px}
+.deckFoot{bottom:0;border-top:1px solid var(--border)}
+.deckColumns{display:grid;grid-template-columns:minmax(225px, .94fr) minmax(280px,1.06fr);gap:24px;padding:16px 0}
+.deckPlot{display:grid;place-items:center;border:1px solid #244350;border-radius:10px;background:radial-gradient(ellipse,#102d39,#071a24 85%)}
+#locator .deckPlan{display:block;width:100%;height:clamp(340px,58dvh,465px)}
+#locator .deckProfile{width:100%;height:auto;display:block;max-height:152px}
+.deckLabels{fill:#adcfdb;font:600 12px var(--mono);letter-spacing:1.8px}
+.deckDetails{min-width:0;display:flex;flex-direction:column;align-self:center;gap:10px}
+.deckMatch{gap:12px;padding-bottom:13px;border-bottom:1px solid var(--border);color:var(--white);font-size:17px;overflow-wrap:anywhere}
+.deckMatch small{font:12px var(--mono);color:var(--soft);margin-left:4px}
+.deckMatch b{color:var(--gold);font:600 15px var(--mono)}
+.deckBadge{font:12px var(--mono);color:#b5cbd6}
+.deckBadge.mint{color:var(--mint)}
+.deckMeasures{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.deckMeasures>div{color:#cddee6;background:#162d38;border:1px solid #244350;border-radius:9px;padding:10px 13px;font-size:14px}
+.deckMeasures strong{display:block;margin-top:5px;font:600 21px var(--mono);color:var(--gold)}
+.deckNote{color:var(--soft);font-size:12px;line-height:1.4}
+.deckRange{border-top:1px solid var(--border);padding:12px 0 4px;color:var(--mint);line-height:1.45;font-size:14px}
+.deckRange span{color:#bdd3db;font-size:13px;text-align:right}
+.deckStack{color:#ffcf98;background:#352b23;border-radius:6px;border-left:3px solid var(--gold);padding:9px 11px;overflow-wrap:anywhere;font-size:13px}
+.deckKey{display:flex;flex-wrap:wrap;gap:8px 14px;font-size:12px;color:#c2d5db}
+.deckKey span{display:inline-flex;align-items:center;gap:6px}
+.deckKey span:before{content:"";width:9px;height:9px;border-radius:2px;background:var(--gold)}
+.deckKey span:nth-child(2):before{background:#5492ac;border:1px solid #9ccce1}
+.deckKey span:nth-child(3):before{background:var(--mint);border-radius:50%}
+#locator p.deckMissing{margin:25px 0;font-size:15px;color:var(--soft)}
+@media(max-height:705px){
+ .deckHead,.deckFoot{padding:9px 0}
+ .deckDetails{gap:7px}
+ .deckColumns{padding:10px 0;gap:15px}
+ #locator .deckProfile{max-height:115px}
+ .deckMeasures>div{padding:6px 10px}
+}
+@media(max-width:630px){
+ .deckLayout{padding:0 13px}
+ .deckHead,.deckFoot{padding:10px 0}
+ .deckHead h2{font-size:17px}
+ .deckColumns{grid-template-columns:minmax(0,1fr);gap:12px}
+ #locator .deckPlan{height:355px}
+ .deckFoot .secondary{font-size:13px;padding:9px}
+ .deckFoot .sectionlink{font-size:12px}
+}
