@@ -283,10 +283,17 @@ const chart=makeChart({
   if(p.cat==='Boat'||p.cat==='Player'){chart.center(p,Math.max(45,chart.view().zoom));return}
   showPlace(p.name,false)
  }});
+function waitingForSave(){
+ return !offline&&!problem&&!slot&&state?.slots?.length===0;
+}
+function firstSaveHelp(){
+ return live?'Your position is live. Save in the game to add explored areas and your voyage record.':
+  'Start a new game or load a world in The Last Caretaker. Save once or wait for an autosave. Watchkeeper will pick it up automatically.';
+}
 function status(){
  document.body.classList.toggle('live',!!live);
  $('#source').textContent=offline?'Offline':live?'Live position':problem?'Check save':slot?'Save · '+slot.label:state?'No save':'Connecting';
- $('#status').innerHTML=offline?icon('warn')+' Sync stopped · Reopen the launcher':problem?icon('warn')+esc(problem):slot?icon('save')+esc('Saved '+stamp(slot.at))+(live?' · GPS live':' · Watching for saves'):icon('signal')+(live?'Live position only':'Waiting for a game save');
+ $('#status').innerHTML=offline?icon('warn')+' Sync stopped · Reopen the launcher':problem?icon('warn')+esc(problem):slot?icon('save')+esc('Saved '+stamp(slot.at))+(live?' · GPS live':' · Watching for saves'):icon('signal')+(live?'GPS live · Waiting for first save':'Waiting for a game save');
  $('#legend').innerHTML=tab==='chart'?['Player','Active quest','Explored area'].map((n,i)=>`<span><b class="dot" style="color:${['#64e7ce','#ffbd70','#397d91'][i]}"></b>${n}</span>`).join(''):'';
 }
 function reading(label,value){return `<div><div class="eyebrow">${label}</div><strong>${value}</strong></div>`}
@@ -442,7 +449,15 @@ function rail(){
    `;
   const voyageHTML=`<div class="panel voyagePanel"><div class="between"><h3>Voyage record</h3><button class="sectionlink" data-tab="book">Logbook ${icon('arrow')}</button></div><div class="between gap">${reading('Level',data?.level??'—')}${reading('Security',data?.security??'—')}${reading('Play time',playtime())}</div></div>`;
   const tanksHTML='<div class="panel" id="tanks"></div>';
-  if(custom){
+  if(!custom&&!live&&waitingForSave()){
+   r.innerHTML=viewHeader(mode)+`<div class="panel">
+    <img class="hero" src="ship.svg" alt="">
+    <h2 class="row mint">${icon('save')}Waiting for your first save</h2>
+    <p class="gap0">${firstSaveHelp()}</p>
+    <p class="gap">With live tracking enabled, your position can appear before your first save.</p>
+    <button class="secondary gap" data-action="sync">${icon('signal')}Game connection</button>
+   </div>`+routeHTML;
+  }else if(custom){
    const empty=(title,message)=>`<div class="panel"><h3>${title}</h3><p class="gap0">${message}</p></div>`;
    layout.attach(mode,{
     pack:packPanel,ship:shipPanel,tanks:()=>tanksHTML,return:exploration,
@@ -531,7 +546,7 @@ function syncModal(){
  modal('Game connection',`<p class="gap0">Watchkeeper reads this PC’s Voyage saves. Pick a slot or follow the latest save automatically.</p>
  <label class="eyebrow gap" style="display:block" for="slots">Save source</label>
  <select id="slots" class="gap0"><option value="">Latest manual or autosave</option>${(state?.slots||[]).map(s=>`<option value="${s.id}" ${s.id===preferred?'selected':''}>${s.label} · ${stamp(s.at)}</option>`).join('')}</select>
- <p class="gap0">${slot?'Loaded '+slot.label+' · '+stamp(slot.at)+' · Build '+(data?.build??'unknown'):'No readable save in %LOCALAPPDATA%\\Voyage\\Saved\\SaveGames'}.</p>
+ <p class="gap0">${slot?'Loaded '+slot.label+' · '+stamp(slot.at)+' · Build '+(data?.build??'unknown'):waitingForSave()?firstSaveHelp():'No readable save in %LOCALAPPDATA%\\Voyage\\Saved\\SaveGames.'}</p>
  ${problem?`<p class="gap gold">${esc(problem)}</p>`:''}<hr>
  <div class="between"><h3>Live tracking</h3><span class="badge ${live?'mint':'gold'}">${live?'Connected':paused?'Paused':'No signal'}</span></div>
  <label class="check"><input type="checkbox" id="useFeed" ${paused?'':'checked'}>Use live game data when available</label>
@@ -684,7 +699,7 @@ async function pollPose(){
 async function poll(){
  if(polling){retry=true;return}
  polling=true;
- const wasLive=live,wasOffline=offline;let full=false;
+ const wasLive=live,wasOffline=offline,wasWaiting=waitingForSave();let full=false;
  try{
   const res=await fetch('/api/state',{signal:AbortSignal.timeout(3500)});
   if(!res.ok)throw Error();
@@ -692,9 +707,8 @@ async function poll(){
   const choice=preferred;
   const next=choice?state.slots.find(s=>s.id===choice):state.slots[0];
   if(!next){
-   const missing=!!(slot||!data&&first);
+   full=!!slot;
    slot=data=null;lastTag='';problem=choice?'Selected save is unavailable. Choose another slot.':'';
-   if(missing)full=true
   }else if(lastTag!==next.tag&&Date.now()>cooldown){
    try{
     const r=await fetch('/api/save?tag='+encodeURIComponent(next.tag),{signal:AbortSignal.timeout(26000)});
@@ -725,13 +739,15 @@ async function poll(){
     (!nearbyOrigin||across(p,nearbyOrigin)||meters(p,nearbyOrigin)>=20);
    const refreshStorage=cargoChanged&&(tab==='storage'||tab==='chart'&&
     (overviewOpen&&(panelView.name!=='sailing'||customized)||cargoPoint||book.cargoId));
-   if(changes||full||!!wasLive!==!!live||refreshNearby||refreshStorage){
+   const firstSaveChanged=wasWaiting!==waitingForSave(),signalChanged=!!wasLive!==!!live;
+   if(changes||full||firstSaveChanged||signalChanged||refreshNearby||refreshStorage){
     const focus=document.activeElement,search=focus?.id===tab+'Search',a=focus?.selectionStart;
     render();
     if(search){const field=$('#'+tab+'Search');if(field){field.focus({preventScroll:true});field.setSelectionRange(a,a)}}
    }else if(wasLive?.at!==live?.at||offline!==wasOffline||first){tankStatus();hud()}
    if(first&&p&&tab==='chart'){chart.start(p);first=false}
-   else if(!!wasLive!==!!live&&p&&tab==='chart'&&!selection&&!detail&&!target())chart.start(p);
+   else if(signalChanged&&p&&tab==='chart'&&!selection&&!detail&&!target())chart.start(p);
+   if((firstSaveChanged||(wasWaiting&&signalChanged))&&$('#dialog').open&&$('#slots'))syncModal();
    if($('#locator').open)refreshLocator();
    status()
   }finally{polling=false}

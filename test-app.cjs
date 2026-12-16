@@ -451,7 +451,58 @@ async function checkTransitions(){
   assert.ok(board().contains('exploring') && !board().contains('viewMotion'));
 }
 
+async function checkFirstSave(){
+  const existing=state.slots;
+  state.slots=[];
+  launch();await settle();
+  assert.equal($('#source').textContent,'No save');
+  assert.equal($('#dialog').open,false,'First run never blocks the chart');
+  assert.match(html('#rail'),/Start a new game or load a world/);
+  assert.match(html('#rail'),/Save once or wait for an autosave/);
+  assert.match(html('#readout'),/Chart only/);
+  assert.ok(chartModel.navigation==null);
+  click({action:'sync'});
+  assert.match(html('#dialogin'),/pick it up automatically/);
+  assert.doesNotMatch(html('#dialogin'),/No readable save/);
+  click({action:'close'});
+  offline=true;await periodic();
+  assert.doesNotMatch(html('#rail'),/Start a new game/,'A connection failure is not an empty save list');
+  offline=false;await periodic();
+  assert.match(html('#rail'),/Start a new game/);
+  const count=saveReads;
+  click({action:'sync'});
+  await step({session:'first-world'});
+  assert.equal(chartModel.navigation.x,30);
+  assert.match(html('#readout'),/Live position/);
+  assert.match(html('#status'),/GPS live .* Waiting for first save/);
+  assert.match(html('#tanks'),/1780\.0/);
+  assert.doesNotMatch(html('#rail'),/Start a new game/);
+  assert.match(html('#dialogin'),/Your position is live/);
+  assert.equal(saveReads,count,'Live navigation does not require any save');
+  state.slots=[{id:'first',tag:'first-save',label:'Autosave',at:clock}];
+  await periodic();
+  assert.equal(saveReads,count+1,'Auto-detect the first save while live');
+  assert.match(html('#dialogin'),/Loaded Autosave/,'An open connection dialog should show the first save');
+  click({action:'close'});
+  assert.match(html('#status'),/Saved .* GPS live/);
+  assert.equal(chartModel.navigation.x,30);
+  state.live=null;await periodic();
+  assert.equal(chartModel.navigation.x,save.player.x,'Fall back to the new save when live data stops');
+  assert.match(html('#readout'),/Saved position/);
+  state.slots=[];
+  await periodic();
+  assert.match(html('#rail'),/Start a new game/);
+  state.slots=existing;
+  await periodic();
+  assert.equal(saveReads,count+2,'Auto-detect a manual save without live tracking');
+  assert.doesNotMatch(html('#rail'),/Start a new game/);
+  assert.match(html('#readout'),/Saved position/);
+  console.log('First-run guidance, live tracking before a save and automatic save detection passed.');
+}
+
 async function main(){
+  await checkFirstSave();
+  memory.clear();saveReads=0;
   launch();
   await settle();
   assert.equal(updateReads,0,'The browser viewer stays offline on launch');

@@ -2,10 +2,12 @@ WATCHKEEPER  |  The Last Caretaker
 Windows companion, beta
 
 INSTALL
-1. Download Watchkeeper-Setup-0.1.0-beta.2.exe under Assets.
-   https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.2
+1. Download Watchkeeper-Setup-0.1.0-beta.3.exe under Assets.
+   https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.3
 2. Close The Last Caretaker and Watchkeeper, then run Setup. The default installation reads your saves without any mods. For live tracking or automatic launch, see the optional steps below.
-3. Choose Install, then Launch Watchkeeper. Load a world in the game and check Save source using the top-right status button.
+3. Choose Install, then Launch Watchkeeper. Start a new game or load a world and check Save source using the top-right status button.
+
+No saves yet? You can install Watchkeeper first. Save once in the game or wait for an autosave. Watchkeeper detects it automatically. With live tracking enabled, your position can appear as soon as the world loads.
 
 Setup installs for your Windows account and adds a Start menu entry. You can turn off Create a desktop shortcut. If needed, select Get WebView2 to install Microsoft's runtime.
 https://developer.microsoft.com/microsoft-edge/webview2/
@@ -32,10 +34,9 @@ SAVE TRACKING
 Watchkeeper follows the newest manual or automatic save. Use the top-right status button to select a slot. The app checks every second and reads changed files. It never writes to your saves. Discoveries and explored water refresh on save. Position, inventory, quests, objective counters and vessel readings use the selected save when their live source is missing. After loading a different world, check that the selected save matches. Live readings always follow the current game. Disable live tracking in Game connection to review older saves.
 
 LIVE TRACKING (optional, experimental)
-Back up your saves. Close the game and Watchkeeper and run Setup.
+Back up any existing saves. Close the game and Watchkeeper and run Setup.
 1. Select Live tracking, Open Watchkeeper with the game, or both. Setup checks your Steam libraries. Use Choose game file only if it cannot find the game.
-2. If prompted, click Get UE4SS and download UE4SS TLC v1.4 for The Last Caretaker. Return to Setup. It checks Downloads for the ZIP. If the filename doesn't appear, click Choose loader ZIP and select the unopened ZIP. Setup handles the files.
-   https://www.nexusmods.com/thelastcaretaker/mods/4?tab=files
+2. Setup reuses an existing compatible UE4SS loader. If missing, select Install UE4SS 4.0.0 with Watchkeeper. Setup includes the loader and installs it in the game folder only with your permission. Continue without UE4SS switches off both game features and keeps save tracking.
 3. Click Install or Apply changes. Start the game and load your world. Click the top-right status button in Watchkeeper. Connected under Live tracking confirms position. Check each reading for Live or Saved.
 
 If Game connection reports a loader error, check that UE4SS supports your game build. You can use Watchkeeper without mods while you troubleshoot.

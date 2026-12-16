@@ -22,7 +22,7 @@ Players can submit public reports to [Watchkeeper Issues](https://github.com/Dir
 4. On GitHub open **Actions**, choose **Draft Windows release**, click **Run workflow**, select the default branch and run it. Only the public repository's default branch is eligible. No personal token is required.
 5. Open **Releases** and inspect the draft after the run succeeds. The job targets the exact commit it tested, reads its version, creates a draft for `v<version>` and checks the prerelease box for beta versions. Pushing commits alone does not publish updates.
 
-The Linux job builds `ooz-wasm` at `ebed82851988add824e092dc4db320c8fa39aaca` with Emscripten 3.1.48. It requires a byte-for-byte match with the WebAssembly in the locked npm package. The Windows job checks the WebView2 SDK, runs the tests, builds the app and installer, verifies the embedded repository and version, and checks the decoder archive against the Linux job's digest. The draft contains five files.
+The Linux job builds `ooz-wasm` at `ebed82851988add824e092dc4db320c8fa39aaca` with Emscripten 3.1.48. It requires a byte-for-byte match with the WebAssembly in the locked npm package. The Windows job checks the WebView2 SDK and the upstream UE4SS 4.0.0 archive, runs the tests, builds the app and installer, verifies the embedded repository and version, and checks the decoder archive against the Linux job's digest. The draft contains five files.
 
 - `Watchkeeper-Setup-<version>.exe` for players installing Watchkeeper or changing game options
 - `Watchkeeper-Windows-<version>.zip` for the built-in updater
@@ -35,10 +35,10 @@ If the job fails, inspect its logs and any partial draft. Stop on a mismatch. Ne
 ## Review before clicking Publish
 
 - Confirm the tag, commit, prerelease setting and release notes. Download all five files into a fresh folder. Review the packages for personal data. Compare `Get-FileHash -Algorithm SHA256 -Path .\*.exe,.\*.zip` with all four entries in `SHA256SUMS.txt` and with GitHub's digests.
-- Keep the GPL text, credits, decoder license, Microsoft SDK license and applicable notices with the app. Review the redistribution terms for the specific SDK files. The WebView2 Runtime and UE4SS are obtained separately.
+- Keep the GPL text, credits, decoder license, Microsoft SDK license and applicable notices with the app. Review the redistribution terms for the specific SDK files. Setup embeds the original UE4SS archive with its MIT license. Confirm that only Setup carries the loader and that `--verify` passes. Players who need the WebView2 Runtime obtain it separately.
 - Verify the decoder ZIP contains `REBUILD.md` and its module hash matches [THIRD_PARTY.md](THIRD_PARTY.md). Keep both source archives with every release.
 - On a clean Windows account, run the draft's Setup EXE. Verify the default installation needs no game mods, no folder selection and no manual copying. Check Start, the desktop shortcut option, **Launch Watchkeeper**, save reading and the installed version in **Check for updates**. A draft is invisible to other players' update checks.
-- Run Setup again to test changing options. On a test PC with a compatible game, verify Steam detection, an existing loader, importing the supported loader ZIP on a fresh installation, live readings and automatic launch. Check uninstall from Windows **Installed apps** and verify that saves, preferences and the shared loader remain. Reinstall and check the saved layout and pins.
+- Run Setup again to test changing options. On a test PC with a compatible game, verify Steam detection, an existing loader, opting in to the bundled loader on a fresh installation, declining the loader, live readings and automatic launch. On an account without saves, start a new game and check live position before saving, then confirm detection of the first save. Check uninstall from Windows **Installed apps** and verify that saves, preferences and the shared loader remain. Reinstall and check the saved layout and pins.
 
 ## Publish and test before sharing
 
@@ -56,14 +56,14 @@ In-app installation requires a Windows build configured for `DirtNasty1/Watchkee
 ```text
 **Install Watchkeeper for The Last Caretaker (Windows)**
 
-1. [Download Watchkeeper Setup for Windows](https://github.com/DirtNasty1/Watchkeeper/releases/download/v0.1.0-beta.2/Watchkeeper-Setup-0.1.0-beta.2.exe).
+1. [Download Watchkeeper Setup for Windows](https://github.com/DirtNasty1/Watchkeeper/releases/download/v0.1.0-beta.3/Watchkeeper-Setup-0.1.0-beta.3.exe).
 2. Close the game and Watchkeeper. Run the downloaded file and click **Install**. The default setup tracks your saves without mods.
-3. Click **Launch Watchkeeper**, start the game and load your world. Next time, open Watchkeeper from Start or the desktop shortcut.
+3. Click **Launch Watchkeeper**. Start a new game or load your world. Watchkeeper automatically picks up your first manual save or autosave.
 
 **Want live tracking or automatic launch?**
-Back up your saves. In Setup, choose **Live tracking**, **Open Watchkeeper with the game**, or both. You can do this during installation or run Setup again later with the game and Watchkeeper closed.
+Back up any existing saves. In Setup, choose **Live tracking**, **Open Watchkeeper with the game**, or both. You can do this during installation or run Setup again later with the game and Watchkeeper closed.
 
-Setup looks for the game in Steam. If prompted, click **Get UE4SS** and download **UE4SS TLC v1.4** from Nexus Mods. Leave the ZIP unopened and return to Setup. If the filename doesn't appear, click **Choose loader ZIP** and select the download.
+Setup looks for your game in Steam and keeps a compatible UE4SS installation. If prompted, select **Install UE4SS 4.0.0 with Watchkeeper**. It’s included. **Continue without UE4SS** turns both options off and keeps save tracking.
 
 Click **Install** or **Apply changes**. Load your world and click the status in the top right of Watchkeeper. **Connected** under **Live tracking** confirms the link.
 
@@ -85,5 +85,7 @@ nuget.exe install Microsoft.Web.WebView2 -Version 1.0.2903.40 -OutputDirectory $
 $sdk = Join-Path $root 'Microsoft.Web.WebView2.1.0.2903.40'
 .\prepare-release.ps1 -Repository owner/repo -WebView2Sdk $sdk
 ```
+
+The build downloads [UE4SS v4.0.0](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0) at build time. To reuse a local original archive, add `-UE4SSZip 'C:\SDKs\UE4SS_v4.0.0.zip'`. Both paths require the same SHA-256 digest. For an isolated build, `-NuGetConfig` points at a NuGet configuration file for signature verification.
 
 Local candidates go to `dist\release`. The script checks the NuGet signature, package identity, SDK files and notices. Use the hosted workflow for distribution so the decoder is rebuilt and its checked source ZIP and checksum are included. For private testing only, a machine with Visual Studio's development DLLs can use `.\prepare-release.ps1 -Repository owner/repo -LocalTestOnly` after restoring dependencies. Those files go to `dist\local-test`. Never distribute that build.

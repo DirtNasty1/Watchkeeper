@@ -4,7 +4,9 @@
 param(
     [Parameter(Mandatory)][string]$Repository,
     [Parameter(Mandatory,ParameterSetName='Release')][string]$WebView2Sdk,
+    [Parameter(ParameterSetName='Release')][string]$NuGetConfig,
     [Parameter(Mandatory,ParameterSetName='Test')][switch]$LocalTestOnly,
+    [string]$UE4SSZip,
     [string]$BuildTools
 )
 Set-StrictMode -Version Latest
@@ -60,7 +62,9 @@ if(!repo || api.repository(repo)!==repo || !api.valid(version) || !/^[0-9]/.test
         $sdk = (Resolve-Path -LiteralPath $WebView2Sdk).Path
         $package = Join-Path $sdk 'Microsoft.Web.WebView2.1.0.2903.40.nupkg'
         Assert-ReleaseFile $package
-        & nuget.exe verify -Signatures $package
+        $verifyArgs = @('verify','-Signatures',$package,'-NonInteractive')
+        if ($NuGetConfig) {$verifyArgs += @('-ConfigFile',(Resolve-Path -LiteralPath $NuGetConfig).Path)}
+        & nuget.exe @verifyArgs
         if ($LASTEXITCODE -ne 0) {throw 'NuGet signature verification failed.'}
         $zip = [IO.Compression.ZipFile]::OpenRead($package)
         try {
@@ -94,8 +98,8 @@ if(!repo || api.repository(repo)!==repo || !api.valid(version) || !/^[0-9]/.test
         throw 'The desktop update settings do not match this release.'
     }
 
-    # Deliberately exclude the loader, game data, settings, profiles and all
-    # unrelated files. Only the two generated/maintained Lua mods are optional.
+    # The updater never installs a loader. Only Setup carries UE4SS as a
+    # separate resource, outside the desktop ZIP and the source archive.
     foreach ($name in 'Watchkeeper.exe','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wpf.dll','WebView2Loader.dll','ooz-wasm-LICENSE.txt','LICENSE','THIRD_PARTY.md','README.md') {
         $files["Watchkeeper/$name"] = Join-Path $desktop $name
     }
@@ -135,9 +139,22 @@ if(!repo || api.repository(repo)!==repo || !api.valid(version) || !/^[0-9]/.test
     $setupInfo = Join-Path $desktop 'SetupPayload.g.cs'
     $setupExe = Join-Path $desktop 'WatchkeeperSetup.exe'
     $setupTest = Join-Path $desktop 'TestSetup.exe'
+    $loader = Join-Path $desktop 'UE4SS_v4.0.0.zip'
+    if ($UE4SSZip) {
+        Assert-ReleaseFile $UE4SSZip
+        Copy-Item -LiteralPath $UE4SSZip -Destination $loader
+    } else {
+        $loaderUrl = 'https://github.com/UE4SS-RE/RE-UE4SS/releases/download/v4.0.0/UE4SS_v4.0.0.zip'
+        Invoke-WebRequest -UseBasicParsing -Uri $loaderUrl -OutFile $loader -TimeoutSec 120
+    }
+    Assert-ReleaseFile $loader
+    if ((Get-FileHash -LiteralPath $loader -Algorithm SHA256).Hash -cne '251AD0D1381A241750E036F5918CBF2B5D7EC58EBC608CB2DD09D459D0C81E45') {
+        throw 'UE4SS v4.0.0 verification failed. Use the original upstream release archive.'
+    }
     $digest = (Get-FileHash -LiteralPath $temporary).Hash
     [IO.File]::WriteAllText($setupInfo,('internal static class SetupPayload { internal const string Sha256 = "' + $digest + '"; }'))
     $setupArgs = @('/nologo','/optimize+','/platform:x86',"/win32icon:$PSScriptRoot\desktop\watchkeeper.ico","/resource:$temporary,windows.zip")
+    $setupArgs += "/resource:$loader,Watchkeeper.UE4SS.zip"
     if ($LocalTestOnly) {$setupArgs += '/define:SETUP_LOCAL'}
     foreach ($reference in 'System.dll','System.Core.dll','System.Net.Http.dll','System.Web.Extensions.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Xaml.dll','Microsoft.CSharp.dll','WPF\PresentationCore.dll','WPF\PresentationFramework.dll','WPF\WindowsBase.dll') {
         $setupArgs += "/reference:$fx\$reference"

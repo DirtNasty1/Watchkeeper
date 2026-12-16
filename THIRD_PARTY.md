@@ -24,7 +24,13 @@ The [decoder verification run](https://github.com/DirtNasty1/Watchkeeper/actions
 
 Microsoft .NET Framework, Visual Studio, [WebView2](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution) and [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) are external components under their respective terms. The source distribution includes the installer code and build scripts. It excludes compiled installers, Microsoft DLLs, UE4SS binaries, game assets and player files.
 
-The Windows installer and update ZIP include WebView2 SDK files and their notices. Players who need the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) obtain it from Microsoft. The optional live tracking and automatic launch features use an existing compatible UE4SS installation or the player's [UE4SS TLC v1.4 ZIP from Nexus Mods](https://www.nexusmods.com/thelastcaretaker/mods/4?tab=files). When a game feature needs the loader, Setup checks for a matching UE4SS ZIP in Downloads or accepts a file selected by the player. It verifies the archive's SHA-256 digest before importing the loader. The shared loader remains installed after Watchkeeper is removed.
+The Windows installer and update ZIP include WebView2 SDK files and their notices. Players who need the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) obtain it from Microsoft.
+
+### UE4SS 4.0.0
+
+Setup embeds the original [UE4SS_v4.0.0.zip](https://github.com/UE4SS-RE/RE-UE4SS/releases/download/v4.0.0/UE4SS_v4.0.0.zip) from [UE4SS-RE](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0), with its [MIT license](https://github.com/UE4SS-RE/RE-UE4SS/blob/v4.0.0/LICENSE) and copyright notice (2022 Narknon). The build and Setup both check SHA-256 `251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c81e45`.
+
+For optional game features, Setup keeps existing loaders intact. On a clean installation, the player must opt in before Setup writes the loader, its license (`ue4ss/LICENSE`), settings, UEHelpers and backend metadata. Setup selects Unreal Engine 5.8, enables the object array cache and keeps debug consoles disabled. Credit to dmgvol for the [TLC configuration reference](https://www.nexusmods.com/thelastcaretaker/mods/4). Watchkeeper enables its own selected mods and leaves the shared loader installed after removal.
 
 ## Chart and quest references
 
@@ -32,4 +38,4 @@ The chart is rendered by the viewer. Coordinates and route suggestions are appro
 
 ## Before distributing a compiled build
 
-Keep the license and credit notices. Provide the matching Watchkeeper source and build scripts, including access to the corresponding source for the exact embedded decoder. Verify the upstream revision and keep that source available alongside each download. Check the redistribution terms for the WebView2 SDK files and include all applicable notices. Keep game files, third-party loaders and personal data out of the package.
+Keep the license and credit notices. Provide the matching Watchkeeper source and build scripts, including access to the corresponding source for the exact embedded decoder. Verify the upstream revision and keep that source available alongside each download. Check the redistribution terms for the WebView2 SDK files and include all applicable notices. Keep game files and personal data out of every package. Include UE4SS only in Setup, with the complete upstream license. Keep the Windows update ZIP and source ZIP free of loader binaries.
