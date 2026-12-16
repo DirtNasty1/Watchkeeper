@@ -45,20 +45,27 @@ internal sealed class SetupFiles : IDisposable {
     static string Sibling(string file) {
         return Path.Combine(Path.GetDirectoryName(file),".wk-"+Guid.NewGuid().ToString("N")+".tmp");
     }
-    internal void Write(string file, byte[] bytes, bool replace) {
+    internal void Write(string file, byte[] bytes, bool replace, byte[] expected=null) {
         CheckPath(file);
-        EnsureDirectory(Path.GetDirectoryName(file));
+        // A live tracking update may only replace an existing managed file.
+        // Never recreate a folder or file removed since the ownership check.
+        if(expected==null) EnsureDirectory(Path.GetDirectoryName(file));
+        else if(!replace || !File.Exists(file))throw new IOException("The installed file changed.");
         var stage=Sibling(file);
         using(var output=new FileStream(stage,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
             try {output.Write(bytes,0,bytes.Length);output.Flush(true);}
             catch {output.Dispose(); File.Delete(stage); throw;}
         }
         try {
-            if(replace && File.Exists(file)) {
+            if(expected!=null || (replace && File.Exists(file))) {
                 var old=Sibling(file);
+                CheckPath(file);
                 File.Replace(stage,file,old);
                 backups.Add(old);
                 undo.Add(()=>File.Replace(old,file,null));
+                // Check the actual file displaced by the atomic swap, too.
+                if(expected!=null && (new FileInfo(old).Length!=expected.Length ||
+                    !File.ReadAllBytes(old).SequenceEqual(expected)))throw new IOException("The installed file changed.");
             } else {
                 File.Move(stage,file);
                 undo.Add(()=>File.Delete(file));
@@ -79,12 +86,15 @@ internal sealed class SetupFiles : IDisposable {
             try {File.Delete(backup);} catch(IOException) {} catch(UnauthorizedAccessException) {}
         }
     }
+    internal sealed class RecoveryError : IOException {
+        internal RecoveryError() : base("Some files were locked during recovery. Close the game and Watchkeeper, keep the .wk- backup files and run Setup again.") {}
+    }
     public void Dispose() {
         if(done)return;
         bool restored=true;
         for(int i=undo.Count-1; i>=0; --i) {
             try {undo[i]();} catch {restored=false;}
         }
-        if(!restored)throw new IOException("Some files were locked during recovery. Close the game and Watchkeeper, keep the .wk- backup files and run Setup again.");
+        if(!restored)throw new RecoveryError();
     }
 }

@@ -102,8 +102,8 @@ internal static class TestHandoff {
         if(UpdateSwap.TryApply(args))return 0;
         var app=AppDomain.CurrentDomain.BaseDirectory;
         if(UpdateSwap.AwaitingStartup){
+            if(!UpdateSwap.StartupComplete() || UpdateSwap.StartupComplete())return 2;
             File.WriteAllText(Path.Combine(app,"activated.txt"),BuildInfo.Version);
-            UpdateSwap.StartupComplete();
             System.Threading.Thread.Sleep(500);
             return 0;
         }

@@ -30,8 +30,8 @@ internal static class UpdateSwap {
         "README.md", "README.txt", Exe
     };
     static readonly string[] Optional = {"WebView2-NOTICE.txt","WebView2-ThirdPartyNotices.txt"};
-    // Never use any ZIP path as an installation destination. In particular,
-    // the companion cannot replace the user's game loader, Lua or save files.
+    // The swap only replaces viewer files. Setup uses the optional entries.
+    // The restarted viewer carries its own copy of the live tracking script.
     static readonly string[] Ignored = {
         "release-notes.md", "optional/Watchkeeper/enabled.txt", "optional/Watchkeeper/Scripts/main.lua",
         "optional/WatchkeeperAutoOpen/enabled.txt", "optional/WatchkeeperAutoOpen/Scripts/main.lua"
@@ -379,10 +379,11 @@ internal static class UpdateSwap {
             }
         } catch { }
     }
-    internal static void StartupComplete() {
+    internal static bool StartupComplete() {
         var id = Interlocked.Exchange(ref pending,null);
+        bool restarted=false;
         if(id != null) {
-            try { using(var ready = EventWaitHandle.OpenExisting(ReadyName(id))) ready.Set(); }
+            try { using(var ready = EventWaitHandle.OpenExisting(ReadyName(id))) restarted=ready.Set(); }
             catch(WaitHandleCannotBeOpenedException) { }
         }
         ThreadPool.QueueUserWorkItem(delegate {
@@ -390,6 +391,7 @@ internal static class UpdateSwap {
             if(id != null) Thread.Sleep(1500); // Let the helper unlock its image.
             Collect(app);
         });
+        return restarted;
     }
     static void Warning(string message) {
         System.Windows.Forms.MessageBox.Show(message,"Watchkeeper update",

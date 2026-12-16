@@ -7,12 +7,11 @@ using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Security.Cryptography;
-using System.Text;
-using System.Web.Script.Serialization;
+using Receipt=SetupReceipt;
 
 internal static class SetupEngine {
-    const string AppExe="Watchkeeper.exe", SetupExe="WatchkeeperSetup.exe", ReceiptFile="setup.json";
-    const string Live="Watchkeeper", Auto="WatchkeeperAutoOpen";
+    const string AppExe="Watchkeeper.exe", SetupExe="WatchkeeperSetup.exe";
+    const string Live=Receipt.Live, Auto="WatchkeeperAutoOpen";
     static readonly string[] Required = {
         AppExe, "Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.Wpf.dll","WebView2Loader.dll",
         "LICENSE","ooz-wasm-LICENSE.txt","THIRD_PARTY.md","README.md","README.txt",
@@ -24,7 +23,6 @@ internal static class SetupEngine {
         "WebView2-LICENSE.txt","WebView2-NOTICE.txt","WebView2-ThirdPartyNotices.txt"
     }).Distinct().ToArray();
     static readonly string[] ModFiles={"enabled.txt","Scripts/main.lua"};
-    static readonly JavaScriptSerializer Json=new JavaScriptSerializer { MaxJsonLength=16384, RecursionLimit=6 };
     internal static string Self {get{return Assembly.GetExecutingAssembly().Location;}}
 #if SETUP_TEST
     internal static string TestRoot;
@@ -34,27 +32,9 @@ internal static class SetupEngine {
 #endif
     internal static string Exe {get{return Path.Combine(Folder,AppExe);}}
     internal static string Maintenance {get{return Path.Combine(Folder,SetupExe);}}
-    static string ReceiptPath {get{return Path.Combine(Folder,ReceiptFile);}}
+    static string ReceiptPath {get{return Path.Combine(Folder,Receipt.FileName);}}
     internal static bool Same(string x,string y) {return String.Equals(x,y,StringComparison.OrdinalIgnoreCase);}
-    sealed class Receipt {
-        public string Product {get;set;}
-        public string Bin {get;set;}
-        public bool Desktop {get;set;}
-        public bool Tracking {get;set;}
-        public bool Automatic {get;set;}
-        public Dictionary<string,string> Owned {get;set;}
-        public string[] App {get;set;}
-        public Receipt(){Product="Watchkeeper";Owned=new Dictionary<string,string>();App=new string[0];}
-    }
-    static Receipt Previous() {
-        SetupFiles.CheckPath(ReceiptPath);
-        if(!File.Exists(ReceiptPath))return null;
-        if(new FileInfo(ReceiptPath).Length<=16384) {
-            var record=Json.Deserialize<Receipt>(File.ReadAllText(ReceiptPath));
-            if(record!=null && record.Product=="Watchkeeper" && record.Owned!=null && record.App!=null && record.App.Contains(AppExe))return record;
-        }
-        throw new InvalidDataException("Watchkeeper's install record is damaged. Setup left your installation in place.");
-    }
+    static Receipt Previous() {return Receipt.Read(ReceiptPath);}
     internal static bool IsInstalled {get{return File.Exists(ReceiptPath);}}
     internal static bool HasDesktopShortcut {get{return IsInstalled && Previous().Desktop;}}
     internal static bool HasLive {get{return IsInstalled && Previous().Tracking;}}
@@ -178,7 +158,8 @@ internal static class SetupEngine {
         var files=Payload();
         var warnings=new List<string>();
         var options=live || autoOpen;
-        var next=new Receipt {Desktop=shortcut,Tracking=live,Automatic=autoOpen,Bin=options?bin:null};
+        var next=new Receipt {Product="Watchkeeper",Owned=new Dictionary<string,string>(),
+            Desktop=shortcut,Tracking=live,Automatic=autoOpen,Bin=options?bin:null};
         var desktop=DesktopFiles.Where(f=>files.ContainsKey("Watchkeeper/"+f)).ToArray();
         next.App=desktop;
         if(prior==null && !File.Exists(Exe) && Directory.Exists(Folder) && Directory.EnumerateFileSystemEntries(Folder).Any())
@@ -214,7 +195,7 @@ internal static class SetupEngine {
             if(shortcut || (prior!=null && prior.Desktop))next.Desktop=SetupShell.Link(tx,true,shortcut,warnings);
             if(!startMenu && !next.Desktop)
                 throw new IOException("Another shortcut is already named Watchkeeper in Start. Rename that shortcut or choose a free desktop shortcut and try again.");
-            tx.Write(ReceiptPath,Encoding.UTF8.GetBytes(Json.Serialize(next)),true);
+            tx.Write(ReceiptPath,next.Encode(),true);
             CheckClosed();
             SetupShell.Register(true);
             tx.Commit();

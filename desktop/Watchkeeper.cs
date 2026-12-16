@@ -235,14 +235,16 @@ internal static class Voyage
          catch(Exception){ /* A partial inventory must not interrupt live navigation. */ }
         return cargo;
     }
-    public static string State(){
+    public static string State(Action<string> observeGame=null){
         var live=Live();
         var d=new {game=Game!=null,loader=Game!=null && File.Exists(Path.Combine(Game,@"ue4ss\UE4SS.dll")),
             bridge=Game!=null && File.Exists(Path.Combine(Game,@"ue4ss\Mods\Watchkeeper\Scripts\main.lua")),failed=false};
         List<Slot> slots;
         try{slots=Slots();}catch(IOException){slots=new List<Slot>();}
+        var status=Launcher.Status();
+        if(observeGame!=null)observeGame(status);
         return Json.Serialize(new {app="watchkeeper",slots=slots,live=live,inventory=Inventory(live),diagnostic=d,
-            gameStatus=Launcher.Status()});
+            gameStatus=status});
     }
 }
 
@@ -260,10 +262,14 @@ class Watchkeeper:Window
     readonly WebView2 view=new WebView2();
     System.Diagnostics.Process gameSession;
     bool installing;
+    DashboardHotkey dashboardKey;
+    readonly WindowPlacement placement;
+    bool waitingForGame,playing;
+    int hideAttempts;
     CoreWebView2Environment env;
     readonly string home=AppDomain.CurrentDomain.BaseDirectory;
     static readonly Dictionary<string,string> types=new Dictionary<string,string>{
-        {"index.html","text/html"},{"style.css","text/css"},{"app.js","text/javascript"},
+        {"index.html","text/html"},{"style.css","text/css"},{"app.js","text/javascript"},{"hotkey.js","text/javascript"},
         {"chart.js","text/javascript"},{"ports.js","text/javascript"},
         {"helm.js","text/javascript"},{"cargo.js","text/javascript"},{"cargo.css","text/css"},
         {"dashboard.js","text/javascript"},{"deck.js","text/javascript"},{"deck.css","text/css"},
@@ -273,27 +279,25 @@ class Watchkeeper:Window
         {"layout.css","text/css"},{"layout-panels.css","text/css"},
         {"mark.svg","image/svg+xml"},{"ship.svg","image/svg+xml"},{"voyage.js","text/javascript"}
     };
-    Watchkeeper(){
+    Watchkeeper(bool automaticStart){
+        waitingForGame=automaticStart;
         Title="Watchkeeper  |  The Last Caretaker";
         WindowTitleBar.Attach(this,Color.FromRgb(10,23,32),Color.FromRgb(231,241,241));
         Background=new SolidColorBrush(Color.FromRgb(9,23,31));
         MinWidth=750;MinHeight=510;Width=1380;Height=860;
         WindowStartupLocation=WindowStartupLocation.Manual;
         ShowActivated=false;
-        var screen=System.Windows.Forms.Screen.AllScreens.FirstOrDefault(s=>!s.Primary)??System.Windows.Forms.Screen.PrimaryScreen;
-        var bounds=screen.WorkingArea;
-        using(var g=System.Drawing.Graphics.FromHwnd(IntPtr.Zero)){
-            var scale=96.0/g.DpiX;
-            Width=Math.Max(MinWidth,Math.Min(1510,bounds.Width*scale-24));
-            Height=Math.Max(MinHeight,Math.Min(940,bounds.Height*scale-24));
-            Left=(bounds.Left+bounds.Width/2.0)*scale-Width/2;
-            Top=(bounds.Top+bounds.Height/2.0)*scale-Height/2;
-        }
+        placement=new WindowPlacement(this,Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Watchkeeper","window.json"));
         Content=view;
         view.DefaultBackgroundColor=System.Drawing.Color.FromArgb(9,23,31);
         Loaded+=OnLoaded;
-        Closing+=(s,e)=>{if(installing)e.Cancel=true;};
+        Closing+=(s,e)=>{
+            if(installing)e.Cancel=true;
+            if(!e.Cancel && IsLoaded && !UpdateSwap.AwaitingStartup)placement.Save();
+        };
         Closed+=delegate{
+            if(dashboardKey!=null)dashboardKey.Dispose();
             if(gameSession!=null) gameSession.Dispose();
             view.Dispose();
         };
@@ -331,6 +335,9 @@ class Watchkeeper:Window
             await view.EnsureCoreWebView2Async(env);
             if(!IsLoaded) return;
             var core=view.CoreWebView2;
+            dashboardKey=new DashboardHotkey(this,()=>{hideAttempts=0;view.Focus();},
+                ()=>!IsLoaded || installing || UpdateSwap.AwaitingStartup,
+                reason=>NotifyDashboard(reason=="conflict"?"watchkeeperHotkeyError('conflict')":"watchkeeperHotkeyError('error')"));
             core.Settings.AreHostObjectsAllowed=false;
             core.Settings.IsWebMessageEnabled=false;
             core.Settings.IsStatusBarEnabled=false;
@@ -345,11 +352,7 @@ class Watchkeeper:Window
                     "Could not open your browser. Visit the GitHub repository shown in Updates.","Watchkeeper"); }
             };
             core.PermissionRequested+=(s,a)=>{a.State=CoreWebView2PermissionState.Deny;};
-            core.ContainsFullScreenElementChanged+=(s,a)=>{
-                var full=core.ContainsFullScreenElement;
-                WindowStyle=full?WindowStyle.None:WindowStyle.SingleBorderWindow;
-                WindowState=full?WindowState.Maximized:WindowState.Normal;
-            };
+            core.ContainsFullScreenElementChanged+=(s,a)=>placement.SetFullScreen(core.ContainsFullScreenElement);
             core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);
             core.WebResourceRequested+=Respond;
             core.NavigationCompleted+=async (s,a)=>{
@@ -357,7 +360,12 @@ class Watchkeeper:Window
                 try {
                     const string ready="typeof makeUpdateChecker==='function' && typeof window.decodeVoyage==='function' && window.watchkeeperReady===true && !!document.querySelector('#checkUpdates')";
                     if(a.IsSuccess && await core.ExecuteScriptAsync(ready)=="true"){
-                        UpdateSwap.StartupComplete();
+                        // Ordinary launches and failed viewer starts must not touch
+                        // the game. Signal the helper before any notice or retry.
+                        if(UpdateSwap.StartupComplete()) {
+                            installing=true;
+                            _=Dispatcher.BeginInvoke(new Action(()=>{FinishTrackingUpdate();NotifyDashboard("watchkeeperHotkeyReady()");}));
+                        } else NotifyDashboard("watchkeeperHotkeyReady()");
                         return;
                     }
                 } catch(Exception) { /* A closed window may already have disposed the view. */ }
@@ -375,7 +383,82 @@ class Watchkeeper:Window
             headers.Contains(header) && headers.GetHeader(header)=="1" &&
             (!headers.Contains("Origin") || headers.GetHeader("Origin")==Origin.TrimEnd('/'));
     }
+    async void NotifyDashboard(string script) {
+        try {
+            if(IsLoaded && view.CoreWebView2.Source==Origin)
+                await view.CoreWebView2.ExecuteScriptAsync("window."+script);
+        } catch(InvalidOperationException) { /* Closing or reloading the viewer. */ }
+          catch(System.Runtime.InteropServices.COMException) {}
+    }
+    void SetDashboardKey(CoreWebView2WebResourceRequestedEventArgs e,string key) {
+        string status=TrustedAction(e.Request,"X-Watchkeeper-Hotkey")?dashboardKey.Configure(key):"error";
+        if(status=="ok" && !e.Request.Headers.Contains("X-Watchkeeper-Restore"))hideAttempts=0;
+        var result=new JavaScriptSerializer().Serialize(new {status,key=dashboardKey.Key});
+        e.Response=env.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(result)),200,"OK",
+            "Content-Type: application/json; charset=utf-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff");
+    }
+    // Reuse the launcher status check. A save or missing live signal does not
+    // indicate that the player has started or stopped the game.
+    void ObserveGame(string status) {
+        if(status=="closed"){
+            if(playing && gameSession==null)dashboardKey.GameClosed();
+            playing=false;
+            waitingForGame=true;
+            hideAttempts=0;
+        } else if(status=="running"){
+            if(!playing && waitingForGame)hideAttempts=30;
+            playing=true;
+            waitingForGame=false;
+            // Steam can report a process before it has a visible window.
+            // An explicit manual launch while playing stays open.
+            if(hideAttempts>0){
+                --hideAttempts;
+                if(dashboardKey.Key!="off" && dashboardKey.HideForGame())hideAttempts=0;
+            }
+        }
+    }
+    void FinishTrackingUpdate() {
+        try {
+            while(IsLoaded) {
+                var result=TrackingUpdate.Installed();
+                string message;
+                switch(result) {
+                    case TrackingUpdate.Result.Skipped:
+                    case TrackingUpdate.Result.Current:
+                        return;
+                    case TrackingUpdate.Result.Updated:
+                        _=view.CoreWebView2.ExecuteScriptAsync("if(typeof toast==='function')toast('Live tracking updated')");
+                        return;
+                    case TrackingUpdate.Result.GameRunning:
+                        message="Close The Last Caretaker to finish updating live tracking.";
+                        break;
+                    case TrackingUpdate.Result.Modified:
+                        message="Your live tracking files were customized or installed separately. Watchkeeper left them in place. Update your custom installation manually.";
+                        break;
+                    case TrackingUpdate.Result.Unavailable:
+                        message="Watchkeeper couldn't verify an enabled live tracking installation. Check your UE4SS settings or use the latest Setup to repair live tracking.";
+                        break;
+                    case TrackingUpdate.Result.Recovery:
+                        message="Watchkeeper couldn't restore every tracking file. Keep the .wk- backup files and close the game and Watchkeeper before running the latest Setup.";
+                        break;
+                    default:
+                        message="Watchkeeper couldn't update live tracking. Close the game and any programs using the mod files. If this persists, run the latest Setup.";
+                        break;
+                }
+                var retry=result==TrackingUpdate.Result.GameRunning || result==TrackingUpdate.Result.Failed;
+                var answer=MessageBox.Show(this,"The app has updated.\n\n"+message+
+                    (retry?"\n\nTry updating live tracking again now?":""),"Watchkeeper update",
+                    retry?MessageBoxButton.YesNo:MessageBoxButton.OK,MessageBoxImage.Warning);
+                if(answer!=MessageBoxResult.Yes)return;
+            }
+        } finally {installing=false;}
+    }
     async void Respond(object sender, CoreWebView2WebResourceRequestedEventArgs e){
+        const string dashboard=Origin+"api/dashboard-hotkey?key=";
+        if(e.Request.Method=="POST" && e.Request.Uri.StartsWith(dashboard,StringComparison.Ordinal)){
+            SetDashboardKey(e,e.Request.Uri.Substring(dashboard.Length));
+            return;
+        }
         if(e.Request.Method=="POST" && e.Request.Uri==Origin+"api/launch-game"){
             var result=!TrustedAction(e.Request,"X-Watchkeeper-Launch")?"unavailable":
                 installing?"busy":Voyage.Launcher.Launch();
@@ -401,7 +484,8 @@ class Watchkeeper:Window
                         error=await UpdateInstall.Run(version,()=>MessageBox.Show(this,
                             "Download and install Watchkeeper v"+version+" from "+BuildInfo.Repository+" on GitHub?\n\n"+
                             "This beta is unsigned. Watchkeeper will verify the download, close and reopen. "+
-                            "Your settings, game files and saves stay in place. Optional mods are updated separately.",
+                            "Keep the game closed until Watchkeeper restarts. If Setup manages your enabled live tracking mod, "+
+                            "Watchkeeper will update it too. Custom scripts, UE4SS, settings and saves stay in place.",
                             "Watchkeeper update",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes);
                         restart=error==null;
                     }
@@ -444,7 +528,7 @@ class Watchkeeper:Window
                 }else if(key=="api/live"){
                     mime="application/json";body=Voyage.LiveJson();
                 }else if(key=="api/state"){
-                    mime="application/json";body=Encoding.UTF8.GetBytes(Voyage.State());
+                    mime="application/json";body=Encoding.UTF8.GetBytes(Voyage.State(ObserveGame));
                 }else if(key.StartsWith("api/save?tag=",StringComparison.Ordinal)){
                     body=Voyage.Save(key.Substring("api/save?tag=".Length));
                 }else if(types.ContainsKey(key)){
@@ -479,13 +563,18 @@ class Watchkeeper:Window
                 return;
             }
             var app=new Application();
-            var window=new Watchkeeper();
+            var window=new Watchkeeper(args.Contains("--game-start"));
             if(args.Contains("--game-start")) window.ContentRendered+=delegate{window.FollowSession();};
             var wake=ThreadPool.RegisterWaitForSingleObject(show,delegate(object state,bool timedOut){
                 if(app.Dispatcher.HasShutdownStarted) return;
                 app.Dispatcher.BeginInvoke(new Action(delegate{
                     if(!window.IsLoaded) return;
-                    if(window.WindowState==WindowState.Minimized) window.WindowState=WindowState.Normal;
+                    window.hideAttempts=0;
+                    if(window.dashboardKey!=null && window.dashboardKey.Key!="off"){
+                        window.dashboardKey.Raise();
+                        return;
+                    }
+                    window.placement.Restore();
                     window.Activate();
                 }));
             },null,Timeout.Infinite,false);

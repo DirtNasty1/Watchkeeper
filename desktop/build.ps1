@@ -113,9 +113,13 @@ foreach($file in 'System.dll','System.Core.dll','System.Net.Http.dll','System.We
 }
 foreach($file in 'Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wpf.dll'){$arguments+="/reference:$output\$file"}
 foreach($file in 'chart.js','mark.svg','ship.svg','ports.js','style.css','helm.js','dashboard.js','cargo.js','cargo.css','deck.js','deck.css','layout-grid.js','layout.js','layout.css','layout-panels.css','release.js','updates.js','updates.css'){$arguments+="/resource:$work\$file,$file"}
-foreach($file in 'feedback-model.js','feedback.js','feedback.css'){$arguments+="/resource:$work\$file,$file"}
+foreach($file in 'feedback-model.js','feedback.js','feedback.css','hotkey.js'){$arguments+="/resource:$work\$file,$file"}
+$arguments+="$PSScriptRoot\DashboardHotkey.cs"
+$arguments+="$PSScriptRoot\WindowPlacement.cs"
 foreach($file in 'app.js','index.html'){$arguments+="/resource:$PSScriptRoot\$file,$file"}
 $arguments+="/resource:$PSScriptRoot\parser\voyage.js,voyage.js"
+$arguments+="/resource:$work\optional\Watchkeeper\Scripts\main.lua,Watchkeeper.Live.lua"
+$arguments+=@("$PSScriptRoot\TrackingUpdate.cs","$PSScriptRoot\SetupReceipt.cs","$PSScriptRoot\SetupFiles.cs","$PSScriptRoot\SetupGame.cs")
 & $compiler @arguments "$PSScriptRoot\Watchkeeper.cs" "$PSScriptRoot\GameLauncher.cs" "$PSScriptRoot\WindowTitleBar.cs" "$PSScriptRoot\ReleaseFeed.cs" "$PSScriptRoot\BuildInfo.g.cs" "$PSScriptRoot\UpdateInstall.cs" "$PSScriptRoot\UpdateSwap.cs"
 if ($LASTEXITCODE -ne 0) {throw 'Build failed'}
 Get-ChildItem -LiteralPath $output | Select-Object Name,Length

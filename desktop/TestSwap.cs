@@ -92,6 +92,10 @@ internal static class TestSwap {
         Check(!Directory.Exists(folder),"Unexpected existing folder");
         Directory.CreateDirectory(folder);
         try {
+            Check(!UpdateSwap.StartupComplete(),"Ordinary launch requested a tracking update");
+            UpdateSwap.TryApply(new[]{"--updated",Guid.NewGuid().ToString("N")});
+            Check(!UpdateSwap.StartupComplete() && !UpdateSwap.AwaitingStartup,
+                  "Missing update helper authorized a tracking update");
             UpdateSwap.Inspect(path,hash,version);
             Reject(()=>UpdateSwap.Inspect(path,new string('0',64),version),"wrong SHA256");
             Reject(()=>UpdateSwap.Inspect(path,hash,"99.0.0-mismatch"),"wrong version");

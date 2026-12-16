@@ -185,6 +185,7 @@ internal static class TestSetup {
             Directory.CreateDirectory(temp);
             created=true;
             TestSetupGame.Run(temp);
+            TestTrackingUpdate.Run();
             ExistingLoader();
             SetupEngine.TestRoot=Path.Combine(temp,"restricted");
             DesktopUnavailable();
