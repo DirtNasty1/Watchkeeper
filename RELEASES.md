@@ -17,7 +17,7 @@ Players can submit public reports to [Watchkeeper Issues](https://github.com/Dir
 ## Make a draft
 
 1. Review the source at the root of the public repository, including both workflows under `.github/workflows`. Keep local settings, generated binaries, game files, profiles and saves out of Git.
-2. Choose a version higher than every published build. For example, after `0.1.0-beta.2`, run `npm.cmd version 0.1.0-beta.3 --no-git-tag-version --ignore-scripts` to update both package files. Never reuse a published version.
+2. Choose a version higher than every published build. For example, after `0.1.0-beta.3`, run `npm.cmd version 0.1.0-beta.4 --no-git-tag-version --ignore-scripts` to update both package files. Never reuse a published version.
 3. Update the version, tag link and Setup filename in the player guides and Discord post. Update `release-notes.md` with the Setup and ZIP filenames, changes and installation steps. Mention when players need to run Setup for a mod update and include the tested game and loader versions when known. Commit and push the reviewed changes to the default branch.
 4. On GitHub open **Actions**, choose **Draft Windows release**, click **Run workflow**, select the default branch and run it. Only the public repository's default branch is eligible. No personal token is required.
 5. Open **Releases** and inspect the draft after the run succeeds. The job targets the exact commit it tested, reads its version, creates a draft for `v<version>` and checks the prerelease box for beta versions. Pushing commits alone does not publish updates.
@@ -56,7 +56,7 @@ In-app installation requires a Windows build configured for `DirtNasty1/Watchkee
 ```text
 **Install Watchkeeper for The Last Caretaker (Windows)**
 
-1. [Download Watchkeeper Setup for Windows](https://github.com/DirtNasty1/Watchkeeper/releases/download/v0.1.0-beta.3/Watchkeeper-Setup-0.1.0-beta.3.exe).
+1. [Download Watchkeeper Setup for Windows](https://github.com/DirtNasty1/Watchkeeper/releases/download/v0.1.0-beta.4/Watchkeeper-Setup-0.1.0-beta.4.exe).
 2. Close the game and Watchkeeper. Run the downloaded file and click **Install**. The default setup tracks your saves without mods.
 3. Click **Launch Watchkeeper**. Start a new game or load your world. Watchkeeper automatically picks up your first manual save or autosave.
 
