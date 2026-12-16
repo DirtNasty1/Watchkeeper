@@ -143,7 +143,7 @@
  #chart.layoutOn .tools{right:12px;max-width:none}
  #chart.layoutOn #sea{top:62px;height:33px;width:122px;font-size:12px}
  #chart.layoutOn #hint{top:102px}
- #chart.layoutOn #readout>div:nth-child(3){display:none}
+ #chart.layoutOn #readout:not(.runner)>div:nth-child(3){display:none}
  #chart.layoutOn #steer{gap:8px;padding:9px}
 }
 @container customMap (max-width:380px){

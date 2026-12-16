@@ -53,15 +53,19 @@ Select **Locate on ship** to see the box from above and from the side.
 
 ## Install the Windows app
 
-1. Under **Assets** on the [Windows beta release](https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.4), download **`Watchkeeper-Setup-0.1.0-beta.4.exe`**. This is the only Watchkeeper file you need.
+1. Under **Assets** on the [Windows beta release](https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.5), download **`Watchkeeper-Setup-0.1.0-beta.5.exe`**. This is the only Watchkeeper file you need.
 2. Close The Last Caretaker and Watchkeeper. Run Setup. Leave the two game options off to use the map and dashboard from saves, or [enable live tracking](#add-live-tracking).
-3. Click **Install**, then **Launch Watchkeeper**. Start the game and load your world. Click the status at the top right and check **Save source**.
+3. Click **Install**, then **Launch Watchkeeper**. Choose **Launch Game** at the top right to start The Last Caretaker through Steam. Load your world, click the status button and check **Save source**.
 
 Setup installs Watchkeeper for your Windows account and adds it to the Start menu. **Create a desktop shortcut** is on by default. If Setup reports a missing runtime, choose **Get WebView2** to install the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 The beta is unsigned, so Windows may show an unknown publisher warning. Use the official release linked above. For controls and storage details, see the [player guide](README.txt).
 
 **New to the game?** You can install Watchkeeper before creating a save. Start a new game and save once or wait for an autosave. Watchkeeper detects it automatically. With live tracking enabled, your position can appear as soon as the world loads.
+
+## Launch the game
+
+The Windows app shows **Launch Game** at the top right while The Last Caretaker is closed. It uses Steam and works without mods. If the game hasn't opened after 45 seconds, you can try again. When you open Watchkeeper yourself, it stays open after you quit the game.
 
 ## Add live tracking
 
@@ -73,6 +77,12 @@ Back up any existing saves before using mods. You can run Setup again later to a
 4. Click **Install** or **Apply changes**. Load your world and open **Game connection** using the top-right status button. For live tracking, look for **Connected**, then check each reading's **Live** or **Saved** label. Distant containers can still show saved counts.
 
 Game updates can affect mod compatibility. If your loader is incompatible, you can keep using Watchkeeper with saves alone.
+
+### Drive the Surface Runner (8×8)
+
+With **Auto** selected in the map's navigation menu, the marker changes to a rotating truck and speed switches to km/h when Watchkeeper detects you driving the 8×8. Get out to return to the player marker. At the helm the boat marker shows your heading and speed is in knots.
+
+Automatic detection uses the Beta 5 live tracking mod. The in-app updater only updates the viewer. Close Watchkeeper and the game and run Beta 5 Setup with **Live tracking** checked to update the mod. With an older mod, open the **Player** or **Boat** menu on the map and choose **8×8** to estimate speed and direction from live player movement. Select **Auto** when you get out.
 
 ## Uninstall
 
@@ -86,9 +96,13 @@ Choose **Feedback** at the bottom of the app. Select **Report a bug** or **Sugge
 
 ## Check for updates
 
-The official Windows app checks GitHub releases once in the background each time it starts, including when it opens with the game. The check includes betas. Your saves and tracking data stay on your PC. You can also click **Check for updates** at the bottom of the window.
+Starting with Beta 5, the official Windows app checks GitHub for new releases, including betas, when it opens and every 30 minutes while it runs. You can also click **Check for updates** at the bottom of the window. Your saves and tracking data stay on your PC.
 
-When a newer Windows release is available, the button changes to **Update available**. Click it to review the release notes. You can keep playing. Watchkeeper only downloads and installs an update after you confirm.
+Watchkeeper opens the patch notes automatically once for each new version it finds. Choose **Later** to keep playing. **Update available** stays at the bottom of the window so you can return to the notes. Watchkeeper downloads and installs the update only after you confirm.
+
+If you missed the notes before installing, **What's new in Watchkeeper** shows them on first launch, even offline. Click **Got it** to dismiss them. When no newer update is available, **Check for updates** also shows the notes for the version you're running.
+
+**Still on Beta 4?** Look for **Update available** at the bottom of the window or click **Check for updates**. Automatic patch notes and repeat checks start after you upgrade.
 
 1. Close the game. If Watchkeeper closes too, reopen it from Start.
 2. Open **Update available**, choose **Download & Install Update** and confirm.
@@ -144,7 +158,7 @@ For the Windows installer and release tests, follow [Build a local candidate](RE
 npm.cmd test
 ```
 
-The suite generates its own fixtures and uses a temporary profile. It covers map rotation, dashboards, cargo transfers, the local server and both save parsers. For the optional read-only comparison against your own saves, run `npm.cmd run test:saves` after building. Never attach saves, profiles or tracking files to a public report. Include the game build, loader version, viewer type, expected result and steps to reproduce instead.
+The suite generates its own fixtures and uses a temporary profile. It covers map rotation, dashboards, cargo transfers, the local server and both save parsers. With Lua 5.3 or 5.4, run `lua test-runner-vehicle.lua` separately to exercise the live tracking script against simulated 8×8 readings. For the optional read-only comparison against your own saves, run `npm.cmd run test:saves` after building. Never attach saves, profiles or tracking files to a public report. Include the game build, loader version, viewer type, expected result and steps to reproduce instead.
 
 ## Make a source archive
 

@@ -23,6 +23,13 @@ const live=(player=point(.02),vessel={driving:false,yaw:0})=>
 const auto=(pose,previous=null,offset=0,manifest=null,reading=null)=>
  mode('auto',pose,null,manifest,reading,previous,now+offset);
 
+test('The 8×8 stays in Explore even alongside the barge unless a dashboard is pinned',()=>{
+ const pose=live(point(0),{driving:true});
+ const reading={runner:true,direct:true};
+ assert.equal(auto(pose,null,0,{aboard:true},reading).name,'explore');
+ assert.equal(mode('aboard',pose,null,null,reading,null,now).name,'aboard');
+});
+
 test('A transfer replaces both affected inventories, including the emptied backpack',()=>{
  const before=structuredClone(saved);
  const snapshot={backpack:[],pack:{usedSlots:0,maxSlots:12},

@@ -93,6 +93,9 @@ if(!repo || api.repository(repo)!==repo || !api.valid(version) || !/^[0-9]/.test
     & (Join-Path $PSScriptRoot 'desktop/build.ps1') @build | Out-Null
     if ($LASTEXITCODE -ne 0) {throw 'Desktop build failed.'}
     $built = & (Join-Path $desktop 'Watchkeeper.exe') --update-info | ConvertFrom-Json
+    if ([string]::IsNullOrWhiteSpace($built.patchNotes) -or $built.patchNotes -match '(?m)^## ') {
+        throw 'The app must include the patch notes without the installation guide.'
+    }
     if ($LASTEXITCODE -ne 0 -or $built.version -cne $version -or $built.repository -cne $Repository -or
         $built.canInstall -ne ($Repository -eq 'DirtNasty1/Watchkeeper')) {
         throw 'The desktop update settings do not match this release.'
@@ -170,20 +173,20 @@ if(!repo || api.repository(repo)!==repo || !api.valid(version) || !/^[0-9]/.test
     & $setupTest
     if ($LASTEXITCODE) {throw 'Watchkeeper Setup tests failed.'}
 
-    # Test update selection for every build. Swap and handoff tests require
+    # Test game launch and update selection for every build. Swap and handoff tests require
     # the package notices from the signed SDK and only run for release builds.
     $flags = @('/nologo','/target:exe','/platform:x86','/define:UPDATE_SWAP_TEST')
     foreach ($reference in 'System.dll','System.Core.dll','System.Net.Http.dll','System.Web.Extensions.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll','System.Windows.Forms.dll') {
         $flags += "/reference:$fx\$reference"
     }
-    $updateTests = @('TestInstall')
-    if (!$LocalTestOnly) {$updateTests += 'TestSwap'}
-    foreach ($test in $updateTests) {
+    $desktopTests = @('TestLaunch','TestInstall')
+    if (!$LocalTestOnly) {$desktopTests += 'TestSwap'}
+    foreach ($test in $desktopTests) {
         $program = Join-Path $desktop "$test.exe"
-        & $compiler @flags "/out:$program" "/main:$test" "desktop\$test.cs" desktop\BuildInfo.g.cs desktop\ReleaseFeed.cs desktop\UpdateInstall.cs desktop\UpdateSwap.cs
+        & $compiler @flags "/out:$program" "/main:$test" "desktop\$test.cs" desktop\BuildInfo.g.cs desktop\ReleaseFeed.cs desktop\UpdateInstall.cs desktop\UpdateSwap.cs desktop\GameLauncher.cs
         if ($LASTEXITCODE -ne 0) {throw "Could not compile $test."}
         & $program $temporary $version
-        if ($LASTEXITCODE -ne 0) {throw "Updater test $test failed."}
+        if ($LASTEXITCODE -ne 0) {throw "Desktop test $test failed."}
     }
     if (!$LocalTestOnly) {
         # Verify that the production helper starts with no WebView2 DLLs.

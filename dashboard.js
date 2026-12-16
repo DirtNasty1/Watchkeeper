@@ -83,6 +83,7 @@
   const current=previous?.session===session?previous:null;
   const wrap=(name,basis)=>({name,basis,session});
   if(['sailing','aboard','explore'].includes(pref))return wrap(pref,'Manual');
+  if(reading?.runner)return wrap('explore',reading.direct?'Auto':'Estimated');
   const p=live?.player||saved?.player,b=live?live.boat:saved?.boat,v=live?.vessel;
   if(!p)return wrap('sailing','Auto');
   if(b&&(v?.driving===true||(reading?.auto&&reading.driving&&typeof v?.driving!=='boolean')))return wrap('sailing',v?.driving?'Auto':'Estimated');

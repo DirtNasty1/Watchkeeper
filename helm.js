@@ -13,11 +13,32 @@
   // A fixed distance cutoff would hide a slow boat's course at 10 Hz.
   return {speed:d/dt,course:d>Math.max(.07,.75*Math.min(dt,1))?bearing(previous,now):null};
  }
+ function smoothSpeed(raw,previous,dt){
+  if(raw==null||raw<.25)return raw==null?null:0;
+  const weight=.67**dt;
+  return dt>0&&dt<=4&&previous>0?raw*(1-weight)+previous*weight:raw;
+ }
  function sample(current,previous,mode='auto'){
   if(!current?.player)return null;
-  const {at,player,boat,session}=current, v=current.vessel||{};
+  const {at,player,boat,session,runner:truck}=current, v=current.vessel||{};
   const prev=previous?.session===session?previous:null;
   const dt=prev?(at-prev.at)/1000:0;
+  const direct=numeric(truck?.x)&&numeric(truck?.y);
+  if(mode==='runner'||(mode==='auto'&&direct)){
+   // Older bridges only export player motion. Never borrow the barge's
+   // velocity or the player's camera rotation to fill a missing truck field.
+   const pos=direct?truck:player;
+   const same=prev?.runner&&prev.direct===direct;
+   const change=same?travel(prev.nav,pos,dt):null;
+   const rate=direct?truck.speed:null;
+   const speed=positive(rate)&&rate<=120&&!(rate===0&&change?.speed>.75)?rate:change?.speed??null;
+   const facing=direct?yaw(truck):null;
+   const heading=facing??change?.course??(change?prev.heading:null);
+   const nav={...pos,yaw:heading==null?null:heading-90};
+   const smooth=smoothSpeed(speed,change?prev.smooth:null,dt);
+   return {at,player,boat,session,speed,driving:false,runner:true,direct,nav,heading,smooth,
+    estimated:facing==null,auto:mode==='auto'};
+  }
   const vessel=travel(prev?.boat,boat,dt),walk=travel(prev?.player,player,dt);
   const speed=boat&&positive(v.speed)&&v.speed<=120?v.speed:vessel?.speed??null;
   const near=distance(player,boat)<18,coMoving=near&&speed>0.65&&walk&&vessel&&Math.abs(speed-walk.speed)<3&&
@@ -29,10 +50,9 @@
   const course=bow??vessel?.course??(dt>0&&dt<6&&prev?.driving?prev.heading:null);
   const heading=driving?course:yaw(player);
   const nav=driving?{...boat,yaw:heading==null?null:heading-90}:player;
-  const raw=driving?speed:walk?.speed??null;
-  const weight=.67**dt;
-  const smooth=raw==null?null:raw<0.25?0:dt>0&&dt<=4&&prev?.driving===driving&&prev?.smooth>0?raw*(1-weight)+prev.smooth*weight:raw;
-  return {at,player,boat,session,speed,driving,moving,nav,heading,smooth,estimated:driving&&bow==null,auto:typeof v.driving!=='boolean'&&mode==='auto'};
+  const raw=driving?speed:prev?.runner?null:walk?.speed??null;
+  const smooth=smoothSpeed(raw,prev?.driving===driving&&!prev.runner?prev.smooth:null,dt);
+  return {at,player,boat,session,speed,driving,runner:false,moving,nav,heading,smooth,estimated:driving&&bow==null,auto:typeof v.driving!=='boolean'&&mode==='auto'};
  }
  function route(position,point,speed){
   if(!position||!point||(position.y<-500)!==(point.y<-500))return null;
@@ -88,9 +108,9 @@
   if(!reading?.nav)return false;
   const {x,y}=reading.nav,prev=history.at(-1),d=distance(prev,reading.nav);
   const dt=prev?(reading.at-prev.at)/1000:0;
-  const split=!prev||dt>15||dt<=0||prev.boat!==!!reading.driving||prev.session!==reading.session||d>120*Math.max(1,dt);
+  const split=!prev||dt>15||dt<=0||prev.boat!==!!reading.driving||!!prev.runner!==!!reading.runner||prev.session!==reading.session||d>120*Math.max(1,dt);
   if(!split&&d<2)return false;
-  history.push({x:+x.toFixed(5),y:+y.toFixed(5),at:reading.at,session:reading.session,break:split,boat:reading.driving});
+  history.push({x:+x.toFixed(5),y:+y.toFixed(5),at:reading.at,session:reading.session,break:split,boat:reading.driving,runner:!!reading.runner});
   if(history.length>12000)history.splice(0,history.length-12000);
   return true;
  }

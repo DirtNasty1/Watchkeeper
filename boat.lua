@@ -25,7 +25,7 @@ local function boatIdentity(obj)
     if boatValid(obj) then return obj:GetFullName() end
 end
 
--- Inspect only the barge, local driver candidates and the barge's own modules.
+-- Inspect only the local driver, their vehicle, the barge and its modules.
 -- Allowlisted method names are not sufficient to call a game-specific getter.
 -- Require the matching return shape and parameter list on this exact class.
 local boatWatch = {
@@ -265,23 +265,59 @@ local function boatReadout(boat, resource, baseCapacity)
     return {amount=math.min(amount, capacity), maximum=capacity, scope="vessel"}
 end
 
-local boatLastID, boatLastAt, boatValues, driverAt, driverState
-local function collectBoat(boat, controller, pawn, now)
-    local data = {}
-    local identity = boatTry("identity", boatIdentity, boat)
-    if not identity then return data end
+local function readMotion(actor, data)
     data.yaw = boatTry("rotation", function()
-        local yaw = boat:K2_GetActorRotation().Yaw
+        local yaw = actor:K2_GetActorRotation().Yaw
         if boatNumber(yaw) then return yaw end
     end)
     data.speed = boatTry("velocity", function()
-        local v = boat:GetVelocity()
+        local v = actor:GetVelocity()
         local x, y = v.X, v.Y
         if boatNumber(x) and boatNumber(y) then
             local speed = math.sqrt(x*x + y*y) / 100
             if boatNumber(speed) then return speed end
         end
     end)
+end
+
+-- The amphibious 8×8 is a separate actor from the barge. Only report it
+-- while controlled by this player. A parked or nearby vehicle is not enough.
+local function isRunner(actor, world)
+    local id = boatIdentity(actor)
+    if not id or not id:match("^BP_Boat_Amphibious_C ") then return false end
+    return boatIdentity(actor:GetWorld()) == world:GetFullName()
+end
+local function localRunner(controller, pawn, world)
+    if isRunner(pawn, world) then return pawn end
+    for _, source in ipairs({pawn, controller}) do
+        local vehicle = boatObject(source, "GetPossessedVehicle", "PossessedVehicle")
+        if isRunner(vehicle, world) then return vehicle end
+    end
+    -- Some seats attach the character without changing the controller's pawn.
+    local parent = pawn:GetAttachParentActor()
+    if isRunner(parent, world) then
+        local driver = boatObject(parent, "GetDriver", "Driver")
+        local id = boatIdentity(driver)
+        if id and (id == boatIdentity(pawn) or id == boatIdentity(controller)) then return parent end
+    end
+end
+local function collectRunner(controller, pawn, world)
+    local actor = localRunner(controller, pawn, world)
+    if not actor then return end
+    local point = actor:K2_GetActorLocation()
+    local x, y, z = point.X, point.Y, point.Z
+    if not (boatNumber(x) and boatNumber(y) and boatNumber(z)) then return end
+    local data = {x=x, y=y, z=z}
+    readMotion(actor, data)
+    return data
+end
+
+local boatLastID, boatLastAt, boatValues, driverAt, driverState
+local function collectBoat(boat, controller, pawn, now)
+    local data = {}
+    local identity = boatTry("identity", boatIdentity, boat)
+    if not identity then return data end
+    readMotion(boat, data)
     -- Fast frames need only direction, speed and position. Driver queries
     -- remain at the original cadence, as do the two-second module checks.
     if identity ~= boatLastID or now ~= driverAt then

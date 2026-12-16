@@ -167,6 +167,11 @@ local function sample()
         ok, boat, actor = pcall(boatPosition, world, now)
     end
     local json = ',"player":' .. player
+    local idle = not (ok and boat) and player:find('"x":0.000,"y":0.000,"z":0.000',1,true)
+    if not idle then
+        local runner = safePart("Surface Runner", false, collectRunner, controller, pawn, world)
+        if runner then json = json .. ',"runner":' .. runner end
+    end
     if ok and boat then
         json = json .. ',"boat":' .. boat
         local extra = safePart("Vessel", false, collectBoat, actor,controller,pawn,now)
@@ -175,7 +180,7 @@ local function sample()
     if fast and json == lastPose then return active end
     lastPose = json
     -- Never walk gameplay data on the zero-valued pawn at the title screen.
-    if not (ok and boat) and player:find('"x":0.000,"y":0.000,"z":0.000',1,true) then
+    if idle then
         nextQuestCheck, nextBoatCheck, questText = 0, 0, nil
     elseif not fast then
         local success, reason = pcall(inventoryTick,controller,pawn,world,(ok and boat) and actor or nil,now)

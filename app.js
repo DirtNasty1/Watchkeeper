@@ -1,6 +1,7 @@
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const paths={
+ play:'M6 4.5v15l13-7.5Z',
  feedback:'M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2ZM7 9h10M7 13h6',
  bug:'M6 13a6 6 0 0 1 12 0v2a6 6 0 0 1-12 0ZM9 8V6a3 3 0 1 1 6 0v2M6 12H2m20 0h-4M8 9 4 6m12 3 4-3M6 16l-4 3m16-3 4 3M12 13v8',
  idea:'M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9ZM10 21h4M12 17v-6m-2-2 2 2 2-2',
@@ -25,6 +26,7 @@ const paths={
  arrow:'M5 12h14m-6-6 6 6-6 6',back:'M19 12H5m6-6-6 6 6 6',close:'M6 6l12 12M18 6 6 18',
  battery:'M2 6h17v12H2Zm20 4v4M12 8l-3 4h4l-3 4',drop:'M18.5 15a6.5 6.5 0 1 1-13 0C5.5 11 12 2 12 2s6.5 9 6.5 13Z',
  check:'M4 12l5 5L20 6',boat:'M3 13l9-3 9 3-3 6H6ZM6 12V6h12v6M12 6V2M3 22h18',
+ runner:'M7 3h10v18H7ZM7 8h10M7 12h10M4 4v2m0 3v2m0 3v2m0 3v2M20 4v2m0 3v2m0 3v2m0 3v2',
  compass:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM7 17l3-7 7-3-3 7Z',route:'M3 11 21 3l-7 18-3-8Z',
  tick:'M20 7a9 9 0 1 1-5-4M7 11l5 5 10-12',save:'M4 3h13l4 4v14H3V3ZM7 3v6h8V3M7 21v-8h10v8',warn:'M12 3 2 21h20ZM12 10v4m0 3v.1',
  signal:'M5 5Q-2 12 5 19M19 5q7 7 0 14M8 8q-4 4 0 8M16 8q4 4 0 8M14 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
@@ -193,8 +195,9 @@ function alertMenu(){
  }
 }
 function navMenu(){
- modal('Navigation',`<p class="gap0">Choose which marker leads the chart. Auto follows the boat while you steer and your character on foot.</p>
- <div class="seg gap">${[['auto','Auto'],['player','Player'],['boat','Boat']].map(([k,t])=>`<button data-nav="${k}" class="${navMode===k?'on':''}">${t}</button>`).join('')}</div>
+ modal('Navigation',`<p class="gap0">Auto follows you on foot, at the helm or driving the Surface Runner.</p>
+ <div class="seg gap">${[['auto','Auto'],['player','Player'],['boat','Boat'],['runner','8×8']].map(([k,t])=>`<button data-nav="${k}" class="${navMode===k?'on':''}">${t}</button>`).join('')}</div>
+ <p class="gap">If Auto misses the truck, select 8×8 to estimate speed and course from live player movement. Switch back to Auto when you get out. Automatic detection needs the Beta 5 live tracking mod.</p>
  <label class="layer gap"><input type="checkbox" data-option="headingUp" ${options.headingUp?'checked':''}>Rotate chart with heading</label>
  <label class="layer"><input type="checkbox" data-option="record" ${options.record!==false?'checked':''}>Record local travel history</label>
  <label class="layer"><input type="checkbox" data-option="trail" ${options.trail?'checked':''}>Show trail on chart</label>
@@ -216,7 +219,7 @@ function steering(t,p){
 function localTrail(){
  const runs=Helm.summary(trail),sum=runs.reduce((n,g)=>n+g.meters,0);
  return `<div class="between gap2"><p>${lengthText(sum)} tracked locally across play sessions. Select a segment to see its endpoint.</p><button class="secondary" data-action="erase" ${trail.length?'':'disabled'}>Clear history</button></div>
- <div class="list gap">${runs.reverse().map(g=>`<button class="entry" data-endpoint="${g.end.x},${g.end.y}"><span class="tile">${icon(g.end.boat?'boat':'route')}</span><span><h3>${esc(stamp(g.start))}</h3><small>${g.end.boat?'Boat':'Player'} · ${strXY(g.end)}</small></span><strong class="mono">${lengthText(g.meters)}</strong>${icon('arrow')}</button>`).join('')}<p class="blank" hidden>No matching travel segments.</p></div>`;
+ <div class="list gap">${runs.reverse().map(g=>`<button class="entry" data-endpoint="${g.end.x},${g.end.y}"><span class="tile">${icon(g.end.runner?'runner':g.end.boat?'boat':'route')}</span><span><h3>${esc(stamp(g.start))}</h3><small>${g.end.runner?'8×8':g.end.boat?'Boat':'Player'} · ${strXY(g.end)}</small></span><strong class="mono">${lengthText(g.meters)}</strong>${icon('arrow')}</button>`).join('')}<p class="blank" hidden>No matching travel segments.</p></div>`;
 }
 
 // Older builds showed the internal Shark Quest title before matching its guide.
@@ -280,7 +283,7 @@ const chart=makeChart({
  steer:offset=>{if(steerIcon)steerIcon.style.transform='rotate('+(steerAngle+offset)+'deg)'},
  close:closePop,pinning:()=>adding,pin:pinForm,blank:()=>{if(selection||detail)overview()},
  describe:p=>strXY(p)+'  ·  '+distance(p),select:p=>{
-  if(p.cat==='Boat'||p.cat==='Player'){chart.center(p,Math.max(45,chart.view().zoom));return}
+  if(p.cat==='Boat'||p.cat==='Player'||p.cat==='Runner'){chart.center(p,Math.max(45,chart.view().zoom));return}
   showPlace(p.name,false)
  }});
 function waitingForSave(){
@@ -289,6 +292,33 @@ function waitingForSave(){
 function firstSaveHelp(){
  return live?'Your position is live. Save in the game to add explored areas and your voyage record.':
   'Start a new game or load a world in The Last Caretaker. Save once or wait for an autosave. Watchkeeper will pick it up automatically.';
+}
+// Only the Windows host reports gameStatus. Saves and live samples can be
+// stale, and neither is required for the game to be at its main menu.
+let launching=false;
+function showLauncher(){
+ const button=$('#launchGame'),s=state?.gameStatus;
+ button.hidden=offline||(s!=='closed'&&s!=='starting');
+ const pending=launching||s==='starting';
+ if(button.disabled!==pending){
+  button.disabled=pending;
+  $('#launchLabel').textContent=pending?'Starting…':'Launch Game';
+ }
+}
+async function launchGame(){
+ if(launching||offline||state?.gameStatus!=='closed'||updates.installing)return;
+ launching=true;showLauncher();
+ try{
+  const response=await fetch('/api/launch-game',{method:'POST',cache:'no-store',
+   headers:{'X-Watchkeeper-Launch':'1'},signal:AbortSignal.timeout(10000)});
+  if(!response.ok)throw Error();
+  const {status}=await response.json();
+  if(status==='starting'||status==='running')state.gameStatus=status;
+  else if(status==='busy')toast('Wait for the Watchkeeper update to finish.');
+  else if(status==='unavailable')toast('Could not check whether the game is running.');
+  else toast('Could not open Steam. Start The Last Caretaker from your Steam library.');
+ }catch{toast('Could not confirm launch. Check Steam before trying again.')}
+ finally{launching=false;showLauncher()}
 }
 function status(){
  document.body.classList.toggle('live',!!live);
@@ -299,20 +329,23 @@ function status(){
 function reading(label,value){return `<div><div class="eyebrow">${label}</div><strong>${value}</strong></div>`}
 function hud(){
  const p=navigation(),b=boat(),t=target(),mode=piloting();
- const name=mode?'Boat':'Player',head=Helm.yaw(p);
- const rate=readingNow?.speed,knots=Number.isFinite(rate)?(rate*1.943844).toFixed(1)+' kn':'—';
- const display=$('#readout'),modeKey=p?[!!live,mode,!!readingNow?.estimated].join('/'):'';
+ const runner=!!readingNow?.runner,name=runner?'8×8':mode?'Boat':'Player',head=Helm.yaw(p);
+ const rate=readingNow?.speed;
+ const speed=!Number.isFinite(rate)?'—':runner?(rate*3.6).toFixed(1)+' km/h':(rate*1.943844).toFixed(1)+' kn';
+ const speedLabel=runner?(readingNow.direct?'8×8 speed':'Est. speed'):'Boat speed';
+ const display=$('#readout'),modeKey=p?[!!live,name,speedLabel,!!readingNow?.estimated].join('/'):'';
+ display.classList.toggle('runner',runner);
  const values=display.querySelectorAll('strong');
  if(p&&display._mode===modeKey&&values.length===3){
   // Keep navigation controls mounted while fast samples arrive.
-  const labels=[strXY(p),head==null?'-':degrees(head),knots];
+  const labels=[strXY(p),head==null?'—':degrees(head),speed];
   values.forEach((v,i)=>{if(v.textContent!==labels[i])v.textContent=labels[i]});
- }else display.innerHTML=p?reading(live?'Live position':'Saved position',strXY(p))+reading(readingNow?.estimated?'Course':'Heading',head==null?'—':degrees(head))+reading('Boat speed',knots)+`<button class="helmToggle" data-action="nav" title="Navigation and chart rotation" aria-label="Navigation settings">${icon(mode?'boat':'compass')} ${name} ${icon('down')}</button>`:reading('Chart only','No position');
+ }else display.innerHTML=p?reading(live?'Live position':'Saved position',strXY(p))+reading(readingNow?.estimated?'Course':'Heading',head==null?'—':degrees(head))+reading(speedLabel,speed)+`<button class="helmToggle" data-action="nav" title="Navigation and chart rotation" aria-label="Navigation settings">${icon(runner?'runner':mode?'boat':'compass')} ${name} ${icon('down')}</button>`:reading('Chart only','No position');
  display._mode=modeKey;
  steering(t,p);
  if(tab==='storage')Cargo.updatePosition(p);
  const vessel=b&&Number.isFinite(live?.vessel?.yaw)?{...b,yaw:live.vessel.yaw}:b;
- chart.set({sampleAt:live?.at,session:live?.session,fast:!!live?.seq,player:player(),boat:vessel,navigation:p,driving:mode,target:t,ports,selected:selection,active:new Set(active.map(q=>destination(q)?.name)),trail,marks:book.marks,options,hide,cells:data?.cells});
+ chart.set({sampleAt:live?.at,session:live?.session,fast:!!live?.seq,player:player(),boat:vessel,navigation:p,driving:mode,runner,target:t,ports,selected:selection,active:new Set(active.map(q=>destination(q)?.name)),trail,marks:book.marks,options,hide,cells:data?.cells});
  const back=$('#boatLocation');
  if(back&&p&&b){
   back.textContent=across(b,player())?'Via gate':lengthText(meters(b,player()))+' · '+bearing(b,player());
@@ -555,10 +588,13 @@ function syncModal(){
  <p class="gap">${d.game?(d.loader?'UE4SS files detected.':'UE4SS not found.')+' '+(d.bridge?'Watchkeeper bridge detected.':'Watchkeeper bridge not detected.'):'Steam installation not detected automatically.'} See the optional folder for setup.</p>
  <button class="secondary gap" data-action="rescan">Refresh connection</button>`)
 }
-const updates=makeUpdateChecker({$,modal,icon,esc,get,set});
+const updates=makeUpdateChecker({$,modal,icon,esc,get,set,canPrompt:()=>
+ !document.hidden&&!layout.editing&&!popup&&!adding&&!launching&&!$('#locator').open&&
+ !$('#layoutPicker').open&&!document.activeElement?.matches?.('input,textarea,select,[contenteditable]')});
 const feedback=makeFeedback({$,modal,icon});
 $('#dialog').oncancel=e=>{if(updates.installing)e.preventDefault()};
 const actions={
+ launchGame,
  feedback,
  updates:updates.open,checkAgain:updates.check,changeSource:updates.configure,
  installUpdate:()=>{flushTrail();return updates.install()},
@@ -568,7 +604,7 @@ const actions={
  eraseConfirm:()=>{trail=[];dirtyHistory=true;flushTrail();$('#dialog').close();render()},
  full:async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{toast('Use F11 to change full screen mode.')}},sync:syncModal,close:()=>{if(!updates.installing)$('#dialog').close()},
  rescan:async()=>{cooldown=0;lastTag='';await poll();syncModal()},
- help:()=>modal('Chart controls',`<div class="commands gap2"><kbd>Drag</kbd>Pan the chart<kbd>Scroll</kbd>Zoom at the cursor<kbd>Right-click</kbd>Add a custom pin<kbd>/</kbd>Find a place or grid coordinate<kbd>F</kbd>Toggle player follow<kbd>Esc</kbd>Back to overview</div><hr><p>The Auto dashboard follows your activity. Aboard shows your backpack and ship storage when you leave the helm. Explore shows the way back to your boat. When deck contact is unknown, Watchkeeper estimates it from your position. Pick any view to keep it open.</p><p class="gap">Edit layout customizes the current view. Drag panels to move them or drag their bottom corners to resize. Arrow keys move the focused panel. Shift + arrows resize it. Use Panels to choose which ones appear. Reset then Save layout restores the original view.</p><p class="gap">Use the Player or Boat button to change navigation mode, rotate the chart and manage travel history. Auto uses the helm state when available, then estimates from movement. Heading follows the bow while steering. Course indicates movement when rotation is unavailable. Speed is shown in knots. ETA assumes a steady speed. Bearings are clockwise from north. Routes show straight-line distance, with approximate destinations. The shaded area comes from the explored grid in your save.</p><p class="gap">Select Alerts to change thresholds. Grid readings include connected storage. Boat readings come directly from the vessel. A saved reading covers the main tank or battery only. Pin a quest from its details to keep it on the chart.</p><p class="gap">Unofficial companion for The Last Caretaker. <a target="_blank" rel="noopener" href="https://thelastcaretakergame.org/guides/map-locations">Community location reference</a></p>`),
+ help:()=>modal('Chart controls',`<div class="commands gap2"><kbd>Drag</kbd>Pan the chart<kbd>Scroll</kbd>Zoom at the cursor<kbd>Right-click</kbd>Add a custom pin<kbd>/</kbd>Find a place or grid coordinate<kbd>F</kbd>Toggle player follow<kbd>Esc</kbd>Back to overview</div><hr><p>The Auto dashboard follows your activity. Aboard shows your backpack and ship storage when you leave the helm. Explore shows the way back to your boat. When deck contact is unknown, Watchkeeper estimates it from your position. Pick any view to keep it open.</p><p class="gap">Edit layout customizes the current view. Drag panels to move them or drag their bottom corners to resize. Arrow keys move the focused panel. Shift + arrows resize it. Use Panels to choose which ones appear. Reset then Save layout restores the original view.</p><p class="gap">Use the Player, Boat or 8×8 button to change navigation mode, rotate the chart and manage travel history. Auto uses the helm state when available, then estimates from movement. Heading follows the bow while steering. Course indicates movement when rotation is unavailable. Boat speed is in knots. The Surface Runner uses km/h. With an older live tracking mod, choose 8×8 manually while driving and return to Auto when you get out. ETA assumes a steady speed. Bearings are clockwise from north. Routes show straight-line distance, with approximate destinations. The shaded area comes from the explored grid in your save.</p><p class="gap">Select Alerts to change thresholds. Grid readings include connected storage. Boat readings come directly from the vessel. A saved reading covers the main tank or battery only. Pin a quest from its details to keep it on the chart.</p><p class="gap">Unofficial companion for The Last Caretaker. <a target="_blank" rel="noopener" href="https://thelastcaretakergame.org/guides/map-locations">Community location reference</a></p>`),
  back:overview,zoomIn:()=>chart.zoomAt(1.45),zoomOut:()=>chart.zoomAt(1/1.45),fit:()=>chart.fit(),
  follow:()=>player()?chart.toggle():toast('Waiting for a player position'),locate:()=>chart.center(site(selection),Math.max(chart.view().zoom,18)),
  sea:()=>popup==='sea'?closePop():pop('sea','<button class="result" data-action="openSea">Open Sea</button><button class="result" data-action="ice">Frozen Sea</button>'),
@@ -621,8 +657,13 @@ document.addEventListener('click',e=>{
   set('pinned',[...pinned]);overview();return
  }
  if(d.nav){
-  navMode=d.nav;set('navMode',navMode);
-  if(live){const update=Helm.sample(live,null,navMode);if(readingNow&&update)update.speed=readingNow.speed;readingNow=update}
+  navMode=d.nav;set('navMode',navMode==='runner'?'auto':navMode);
+  if(live){
+   const update=Helm.sample(live,null,navMode);
+   if(readingNow&&update&&!readingNow.runner&&!update.runner)update.speed=readingNow.speed;
+   readingNow=update;
+   panelView=Dashboard.mode(viewMode,live,data,manifest,readingNow,null,Date.now());
+  }else if(navMode==='runner')toast('8×8 speed needs live tracking. Waiting for a signal.');
   $('#dialog').close();render();return
  }
  if(d.endpoint){const [x,y]=d.endpoint.split(',').map(Number);options.trail=true;saveOptions();selection=detail='';switchTab('chart');chart.center({x,y},20);return}
@@ -703,7 +744,10 @@ async function poll(){
  try{
   const res=await fetch('/api/state',{signal:AbortSignal.timeout(3500)});
   if(!res.ok)throw Error();
+  const wasStarting=state?.gameStatus==='starting';
   state=await res.json();offline=false;
+  showLauncher();
+  if(wasStarting&&state.gameStatus==='closed')toast('Game not detected. Check Steam or try again.');
   const choice=preferred;
   const next=choice?state.slots.find(s=>s.id===choice):state.slots[0];
   if(!next){
@@ -729,7 +773,7 @@ async function poll(){
   else if(advances(state.live,live))live=state.live;
   else if(!freshPose(live)||(live===wasLive&&!freshPose(state.live)))live=null;
  }catch{
-  offline=true;live=null;
+  offline=true;live=null;showLauncher();
  }finally{
   try{
    const cargoChanged=updateManifest(),changes=ingest(),p=navigation();
@@ -754,7 +798,7 @@ async function poll(){
   if(retry){retry=false;queueMicrotask(poll)}
  }
 }
-render();poll();setInterval(poll,1000);setInterval(pollPose,50);
+render();poll();setInterval(()=>{updates.tick();return poll()},1000);setInterval(pollPose,50);
 window.watchkeeperReady=true;
 if(window.location?.origin==='https://watchkeeper.invalid')void updates.startup();
 

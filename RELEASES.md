@@ -17,8 +17,8 @@ Players can submit public reports to [Watchkeeper Issues](https://github.com/Dir
 ## Make a draft
 
 1. Review the source at the root of the public repository, including both workflows under `.github/workflows`. Keep local settings, generated binaries, game files, profiles and saves out of Git.
-2. Choose a version higher than every published build. For example, after `0.1.0-beta.3`, run `npm.cmd version 0.1.0-beta.4 --no-git-tag-version --ignore-scripts` to update both package files. Never reuse a published version.
-3. Update the version, tag link and Setup filename in the player guides and Discord post. Update `release-notes.md` with the Setup and ZIP filenames, changes and installation steps. Mention when players need to run Setup for a mod update and include the tested game and loader versions when known. Commit and push the reviewed changes to the default branch.
+2. Choose a version higher than every published build. For example, after `0.1.0-beta.4`, run `npm.cmd version 0.1.0-beta.5 --no-git-tag-version --ignore-scripts` to update both package files. Never reuse a published version.
+3. Update the version, tag link and Setup filename in the player guides and Discord post. Start `release-notes.md` with `## Patch notes` and a short list of changes for players. Use `## Updating` to end the in-app patch notes and begin the instructions. Include the Setup and ZIP filenames and first-time installation steps. Mention when players need to run Setup for a mod update and include the tested game and loader versions when known. Commit and push the reviewed changes to the default branch.
 4. On GitHub open **Actions**, choose **Draft Windows release**, click **Run workflow**, select the default branch and run it. Only the public repository's default branch is eligible. No personal token is required.
 5. Open **Releases** and inspect the draft after the run succeeds. The job targets the exact commit it tested, reads its version, creates a draft for `v<version>` and checks the prerelease box for beta versions. Pushing commits alone does not publish updates.
 
@@ -38,16 +38,21 @@ If the job fails, inspect its logs and any partial draft. Stop on a mismatch. Ne
 - Keep the GPL text, credits, decoder license, Microsoft SDK license and applicable notices with the app. Review the redistribution terms for the specific SDK files. Setup embeds the original UE4SS archive with its MIT license. Confirm that only Setup carries the loader and that `--verify` passes. Players who need the WebView2 Runtime obtain it separately.
 - Verify the decoder ZIP contains `REBUILD.md` and its module hash matches [THIRD_PARTY.md](THIRD_PARTY.md). Keep both source archives with every release.
 - On a clean Windows account, run the draft's Setup EXE. Verify the default installation needs no game mods, no folder selection and no manual copying. Check Start, the desktop shortcut option, **Launch Watchkeeper**, save reading and the installed version in **Check for updates**. A draft is invisible to other players' update checks.
+- Open Watchkeeper manually with the game closed and no mods installed. Check that **Launch Game** appears at the top right, starts The Last Caretaker through Steam and disappears while the game runs. Quit the game and confirm Watchkeeper stays open and the button returns. If Steam fails to start the game, check that you can retry after 45 seconds.
 - Run Setup again to test changing options. On a test PC with a compatible game, verify Steam detection, an existing loader, opting in to the bundled loader on a fresh installation, declining the loader, live readings and automatic launch. On an account without saves, start a new game and check live position before saving, then confirm detection of the first save. Check uninstall from Windows **Installed apps** and verify that saves, preferences and the shared loader remain. Reinstall and check the saved layout and pins.
+
+- With a tester who has the Surface Runner, run Beta 5 Setup with **Live tracking** checked. In **Auto**, walk past the 8×8, get in, accelerate, turn, reverse, stop and get out. Check the marker switches only when driving, turns with the truck even in reverse, shows speed in km/h and returns to the player on exit. Compare with the game and check the boat still shows knots. On an older live mod, test **8×8** manually and switch back to **Auto**.
 
 ## Publish and test before sharing
 
 1. After reviewing the draft, click **Publish release**. Open the tag page signed out. Confirm **Assets** includes the Setup EXE and the listed checksums match the reviewed files.
 2. On a second PC, download the public Setup EXE and follow the Discord post below as a player would. Test save tracking first, then live tracking and automatic launch separately. Correct any differences in the instructions before sharing.
-3. If an older release is available, verify **Check for updates** offers the new release. On an older official build with startup checks, open the app from Start and then test launching it with the game. Confirm **Update available** appears without a popup or download. Click it to review the notes. Close the game, reopen Watchkeeper from Start if needed, then choose **Download & Install Update** and confirm. Check that the app restarts at the new version with layouts and pins intact. For a first release, keep this copy installed for the next update test.
+3. If an older release is available, verify **Check for updates** offers the new release. Beta 4 shows **Update available** at the bottom of the window. On Beta 5 or later, confirm the patch notes open automatically once for the new version. Choose **Later** and check that **Update available** stays visible without a download. Close the game, reopen Watchkeeper from Start if needed, then choose **Update available** and **Download & Install Update**. Confirm and check that the app restarts at the new version with layouts and pins intact.
 4. Once the public installer passes, confirm the tag link and filename below match the tested version. Post the guide in Watchkeeper's **#downloads** and pin it. For future releases, update that pin after testing. Keep the channel topic current.
 
-The official Windows app checks public GitHub releases once in the background on each startup, including when launched with the game. Manual checks use the same release list, including published betas. Custom builds and the Node.js viewer check manually only. Downloads and installation require confirmation.
+Starting with Beta 5, the official Windows app checks public GitHub releases at startup and every 30 minutes while it runs. Manual checks use the same release list, including published betas. Custom builds and the Node.js viewer check manually only. Downloads and installation require confirmation.
+
+On a fresh profile, open the candidate before publication or offline. Confirm **What's new in Watchkeeper** shows the bundled patch notes. Dismiss it, reopen the app, and verify the notes only appear again when you click **Check for updates**. If the player reviewed this version's update offer before upgrading, the app skips the first-launch prompt.
 
 In-app installation requires a Windows build configured for `DirtNasty1/Watchkeeper`, a newer version tag, an uploaded `Watchkeeper-Windows-<version>.zip` with that exact name and a SHA-256 digest from GitHub. The maximum ZIP size for installation is 32 MiB. The desktop updater leaves optional mods alone. Use the current Setup EXE for mod updates and for players on `0.1.0-beta.1`.
 
@@ -56,9 +61,9 @@ In-app installation requires a Windows build configured for `DirtNasty1/Watchkee
 ```text
 **Install Watchkeeper for The Last Caretaker (Windows)**
 
-1. [Download Watchkeeper Setup for Windows](https://github.com/DirtNasty1/Watchkeeper/releases/download/v0.1.0-beta.4/Watchkeeper-Setup-0.1.0-beta.4.exe).
+1. [Download Watchkeeper Setup for Windows](https://github.com/DirtNasty1/Watchkeeper/releases/download/v0.1.0-beta.5/Watchkeeper-Setup-0.1.0-beta.5.exe).
 2. Close the game and Watchkeeper. Run the downloaded file and click **Install**. The default setup tracks your saves without mods.
-3. Click **Launch Watchkeeper**. Start a new game or load your world. Watchkeeper automatically picks up your first manual save or autosave.
+3. Click **Launch Watchkeeper**, then **Launch Game** at the top right to start The Last Caretaker through Steam. Start a new game or load your world. Watchkeeper picks up your first manual save or autosave.
 
 **Want live tracking or automatic launch?**
 Back up any existing saves. In Setup, choose **Live tracking**, **Open Watchkeeper with the game**, or both. You can do this during installation or run Setup again later with the game and Watchkeeper closed.
@@ -67,7 +72,7 @@ Setup looks for your game in Steam and keeps a compatible UE4SS installation. If
 
 Click **Install** or **Apply changes**. Load your world and click the status in the top right of Watchkeeper. **Connected** under **Live tracking** confirms the link.
 
-**Updates**  Watchkeeper checks quietly each time it opens. Click **Update available** at the bottom to read the notes. Close the game, reopen Watchkeeper from Start if needed, then choose **Download & Install Update** and confirm. You can also use **Check for updates** anytime.
+**Updates**  Beta 5 checks at startup and every 30 minutes. Patch notes open once per new version. Choose **Later** to keep playing. When you're ready, close the game and reopen Watchkeeper from Start if needed. Click **Update available** at the bottom, choose **Download & Install Update** and confirm. Still on Beta 4? Click **Check for updates** or **Update available** at the bottom to get Beta 5.
 
 **Uninstall**  Close the game and Watchkeeper. Find Watchkeeper in Windows **Installed apps** and choose **Uninstall**. Your saves, settings and the shared UE4SS loader stay on your PC.
 

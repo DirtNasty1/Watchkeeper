@@ -15,11 +15,11 @@ function withSetup(version){
  item.assets.push({name:'Watchkeeper-Setup-'+version+'.exe',state:'uploaded',size:123,digest:'sha256:'+'c'.repeat(64)});
  return item;
 }
-function app(fixed=repo,canInstall=false){
+function app(fixed=repo,canInstall=false,{memory={},canPrompt,now=Date.now,version='0.1.0-beta.1',patchNotes}={}){
  const close={disabled:false},fields={'#dialog':{open:false},'#dialogin button[data-action="close"]':close};
  const button=fields['#checkUpdates']={innerHTML:'<i data-i="refresh"></i>Check for updates',title:'',
   classList:{toggle(){}},setAttribute(name,value){this[name]=value}};
- const calls=[],memory={},source={version:'0.1.0-beta.1',repository:fixed,canInstall};
+ const calls=[],source={version,repository:fixed,canInstall,patchNotes};
  let markup='',reply=[row('0.1.0-beta.2')];
  const body={set innerHTML(text){
   markup=text;
@@ -27,14 +27,16 @@ function app(fixed=repo,canInstall=false){
   if(text.includes('id="updateRepo"'))fields['#updateRepo']={value:'',focus(){}};
  }};
  const api=vm.runInNewContext(viewer+'\nmakeUpdateChecker',{
-  WatchkeeperRelease:release,AbortSignal,
+  WatchkeeperRelease:release,AbortSignal,Date:{now},
   fetch:async(path,init)=>{
    calls.push([path,init]);
    if(path!=='/api/update-info'&&reply instanceof Error)throw reply;
    return {ok:true,json:async()=>path==='/api/update-info'?source:reply};
   }
- })({$:name=>fields[name],modal:()=>{fields['#dialog'].open=true;fields['#updateBody']=body},
-  icon:()=>'',esc:s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;'),
+ })({$:name=>fields[name],modal:(title,content)=>{
+   fields['#dialog'].open=true;fields['#dialog'].title=title;fields['#updateBody']=body;markup=content;
+  },
+  canPrompt,icon:()=>'',esc:s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;'),
   get:key=>memory[key],set:(key,value)=>{memory[key]=value}});
  return {api,fields,calls,memory,close,button,get html(){return markup},set reply(value){reply=value}};
 }
@@ -47,7 +49,7 @@ function assertQuiet(ui){
 }
 test('Startup never contacts GitHub from browser, unbound or invalid builds, even with a saved repository',async()=>{
  for(const [fixed,enabled] of [[repo,false],[repo,'true'],['',true],['../other',true],['https://example.invalid/owner/project',true]]){
-  const ui=app(fixed,enabled),initial=ui.button.innerHTML;
+  const ui=app(fixed,enabled,{patchNotes:'Bundled notes'}),initial=ui.button.innerHTML;
   ui.memory.releaseRepo=repo;
   await ui.api.startup();
   assertQuiet(ui);
@@ -55,17 +57,75 @@ test('Startup never contacts GitHub from browser, unbound or invalid builds, eve
   assert.deepEqual(ui.calls.map(([path])=>path),['/api/update-info']);
  }
 });
-test('Startup checks once, announces a newer release quietly and waits for an explicit install',async()=>{
+test('First launch shows bundled patch notes once even offline or ahead of GitHub, and supports manual review',async()=>{
+ const version='0.1.0-beta.5';
+ for(const reply of [[],new Error('offline'),{error:'limit'},[row('0.1.0-beta.4')],[withSetup(version)]]){
+  const opts={memory:{},version,patchNotes:'- **Launch Game** opens Steam.\n- A & B'};
+  const ui=app(repo,true,opts);
+  ui.reply=reply;
+  await ui.api.startup();
+  assert.equal(ui.fields['#dialog'].open,true);
+  assert.match(ui.fields['#dialog'].title+' '+ui.html,/Patch notes/i);
+  assert.match(ui.fields['#dialog'].title+' '+ui.html,/0\.1\.0-beta\.5/);
+  assert.match(ui.html,/Launch Game opens Steam/);
+  assert.match(ui.html,/A &amp; B/);
+  assert.doesNotMatch(ui.html,/Update available|installUpdate|Download Setup|Download Windows ZIP/);
+  assert.match(ui.button.innerHTML,/Check for updates/);
+  await ui.api.install();
+  assert.ok(ui.calls.every(([,init])=>(init.method||'GET')==='GET'));
+  ui.fields['#dialog'].open=false;
+  await ui.api.tick();assert.equal(ui.fields['#dialog'].open,false);
+  const reopened=app(repo,true,opts);
+  reopened.reply=reply;await reopened.api.startup();assertQuiet(reopened);
+  await reopened.api.open();
+  assert.equal(reopened.fields['#dialog'].open,true);
+  assert.match(reopened.html,/Launch Game opens Steam/);
+  assert.doesNotMatch(reopened.html,/installUpdate/);
+ }
+});
+test('Bundled notes wait for an idle window and do not interrupt another dialog',async()=>{
+ let busy=true;
+ const ui=app(repo,true,{patchNotes:'Local release notes',canPrompt:()=>!busy});
+ ui.reply=[];await ui.api.startup();assertQuiet(ui);
+ busy=false;ui.fields['#dialog'].open=true;
+ await ui.api.tick();assert.equal(ui.html,'');
+ ui.fields['#dialog'].open=false;
+ await ui.api.tick();
+ assert.equal(ui.fields['#dialog'].open,true);
+ assert.match(ui.html,/Local release notes/);
+ ui.fields['#dialog'].open=false;
+ await ui.api.tick();assert.equal(ui.fields['#dialog'].open,false);
+});
+test('A newer release wins over local notes, and its notes do not pop up again after upgrading',async()=>{
+ const memory={},version='0.1.0-beta.5';
+ const ui=app(repo,true,{memory,version:'0.1.0-beta.4',patchNotes:'Previously installed version'});
+ ui.reply=[row(version,{body:'New Steam launcher'})];
+ await ui.api.startup();
+ assert.match(ui.html,/New Steam launcher/);
+ assert.match(ui.html,/installUpdate/);
+ assert.doesNotMatch(ui.html,/Previously installed version/);
+ ui.fields['#dialog'].open=false;
+ await ui.api.tick();assert.equal(ui.fields['#dialog'].open,false);
+ const upgraded=app(repo,true,{memory,version,patchNotes:'New Steam launcher'});
+ upgraded.reply=new Error('offline');await upgraded.api.startup();assertQuiet(upgraded);
+ await upgraded.api.open();assert.match(upgraded.html,/New Steam launcher/);
+});
+test('Startup opens patch notes, waits for an explicit install and still supports Later',async()=>{
  for(const hashed of [true,false]){
   const ui=app(repo,true),item=withSetup('0.2.0');
   if(!hashed)delete item.assets[0].digest;
   ui.reply=[item];
   await ui.api.startup();
   await ui.api.startup();
-  assertQuiet(ui);
+  assert.equal(ui.fields['#dialog'].open,true);
+  assert.equal(ui.api.installing,false);
+  assert.match(ui.html,/Patch notes/);
+  assert.match(ui.html,/Later/);
+  assert.ok(ui.calls.every(([,init])=>(init.method||'GET')==='GET'));
   assert.deepEqual(ui.calls.map(([path])=>path),['/api/update-info',metadata]);
   assert.equal(ui.calls[1][1].headers['X-Watchkeeper-Check'],'1');
   assert.match(ui.button.innerHTML,/Update available/);
+  ui.fields['#dialog'].open=false;
   await ui.api.install();
   assert.equal(ui.calls.length,2);
   ui.reply={error:'unavailable'};
@@ -84,6 +144,82 @@ test('Startup checks once, announces a newer release quietly and waits for an ex
    assert.equal(ui.calls[2][1].method,'POST');
   }
  }
+});
+test('New release during a session waits for other dialogs and editing, then appears only once across restarts',async()=>{
+ let now=0,busy=true;
+ const opts={memory:{},now:()=>now,canPrompt:()=>!busy};
+ const ui=app(repo,true,opts);
+ ui.reply=[row('0.1.0-beta.1')];
+ await ui.api.startup();assertQuiet(ui);
+ now=30*60000-1;await ui.api.tick();
+ assert.equal(ui.calls.length,2);
+ const latest=row('0.2.0',{body:'## Patch notes\n- **Better** maps & storage\n- [Docs](https://example.org)\n<img src=x>\n## Updating\nSkip this guide.'});
+ ui.reply=[latest];
+ now++;await ui.api.tick();
+ assertQuiet(ui);
+ assert.match(ui.button.innerHTML,/Update available/);
+ assert.equal(ui.calls.length,4);
+ busy=false;ui.fields['#dialog'].open=true;
+ await ui.api.tick();assert.equal(ui.html,'');
+ ui.fields['#dialog'].open=false;
+ await ui.api.tick();
+ assert.equal(ui.fields['#dialog'].open,true);
+ assert.match(ui.html,/Patch notes.*Better maps &amp; storage/s);
+  assert.match(ui.html,/<ul><li>Better maps &amp; storage<\/li><li>Docs<\/li><\/ul>/);
+ assert.doesNotMatch(ui.html,/Skip this guide|<img|example\.org|\*\*|##/);
+ assert.ok(ui.html.indexOf('Patch notes')<ui.html.indexOf('installUpdate'));
+ ui.fields['#dialog'].open=false;
+ now+=30*60000;await ui.api.tick();
+ assert.equal(ui.fields['#dialog'].open,false);
+ const restarted=app(repo,true,opts);
+ restarted.reply=[latest];await restarted.api.startup();
+ assertQuiet(restarted);assert.match(restarted.button.innerHTML,/Update available/);
+ await restarted.api.open();
+ assert.match(restarted.html,/Better maps/);
+ restarted.fields['#dialog'].open=false;
+ restarted.reply=[row('0.3.0')];
+ now+=30*60000;await restarted.api.tick();
+ assert.equal(restarted.fields['#dialog'].open,true);
+ assert.match(restarted.html,/Update available.*v0\.3\.0/);
+ assert.ok(restarted.calls.every(([,init])=>(init.method||'GET')==='GET'));
+});
+test('Background checks recover from outages and never run during installation',async()=>{
+ let now=0;
+ const ui=app(repo,true,{now:()=>now});
+ ui.reply=new Error('offline');await ui.api.startup();assertQuiet(ui);
+ ui.reply=[row('0.4.0')];now+=30*60000;
+ await ui.api.tick();
+ assert.match(ui.html,/Patch notes/);
+ ui.reply={status:'restarting'};await ui.api.install();
+ const count=ui.calls.length;
+ now+=30*60000;await ui.api.tick();assert.equal(ui.calls.length,count);
+});
+test('Closing Updates before startup finishes leaves the reminder without reopening the dialog',async()=>{
+ const ui=app(repo,true);
+ let resolve;
+ ui.reply=new Promise(done=>resolve=done);
+ const startup=ui.api.startup();
+ await new Promise(done=>setImmediate(done));
+ const manual=ui.api.open();
+ ui.fields['#dialog'].open=false;
+ resolve([row('0.2.0')]);
+ await Promise.all([startup,manual]);await ui.api.tick();
+ assert.equal(ui.fields['#dialog'].open,false);
+ assert.match(ui.button.innerHTML,/Update available/);
+ assert.equal(ui.calls.length,2);
+});
+test('Later survives a network failure, but a stale offer cannot install a withdrawn release',async()=>{
+ let now=0;
+ const ui=app(repo,true,{now:()=>now});
+ await ui.api.startup();
+ ui.fields['#dialog'].open=false;
+ ui.reply={error:'limit'};now+=30*60000;await ui.api.tick();
+ assert.match(ui.button.innerHTML,/Update available/);
+ assert.equal(ui.fields['#dialog'].open,false);
+ ui.reply=[];await ui.api.open();
+ assert.match(ui.button.innerHTML,/Check for updates/);
+ assert.doesNotMatch(ui.html,/installUpdate/);
+ assert.equal(ui.calls.filter(([path])=>path===metadata).length,3);
 });
 test('Opening Updates during startup shares the pending GitHub request and shows its result',async()=>{
  const ui=app(repo,true);

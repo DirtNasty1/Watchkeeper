@@ -193,8 +193,14 @@ main#chart.exploring{--railW:min(62%,calc(100% - 330px))}
  #chart.exploring .tools{right:12px;max-width:none}
  #chart.exploring #sea{top:68px;height:33px;width:122px;font-size:12px}
  #chart.exploring #hint{top:109px}
- #chart.exploring #readout>div:nth-child(3){display:none}
+ #chart.exploring #readout:not(.runner)>div:nth-child(3){display:none}
  #chart.exploring #steer{gap:8px;padding:9px}
+}
+/* Both the Explore map and custom layouts can shrink independently. */
+#chart #readout.runner>div:nth-child(3){display:block}
+@container (max-width:500px){
+ #chart #ocean #readout.runner>div:first-child{display:none}
+ #chart #ocean #readout.runner>div:nth-child(2){border-left:none;padding-left:0}
 }
 @container exploreMap (max-width:380px){
  #chart.exploring #searchbox kbd{display:none}
@@ -210,4 +216,22 @@ main#chart.exploring{--railW:min(62%,calc(100% - 330px))}
 @media(max-width:720px),(max-height:540px){
  #chart.exploring .controls{top:50%}
  #chart.exploring .controls button{width:35px;height:34px}
+}
+
+/* Leave the usual navigation untouched during gameplay. */
+#launchGame{flex:none;min-width:132px;height:36px;gap:7px;padding:0 13px;white-space:nowrap}
+#launchGame svg{width:16px;height:16px;fill:currentColor}
+#launchGame:disabled{opacity:1;background:#153a3b;color:var(--mint)}
+@media(max-width:1200px){
+ header:has(#launchGame:not([hidden])){gap:8px;padding-inline:12px}
+ header:has(#launchGame:not([hidden])) nav{gap:0}
+ header:has(#launchGame:not([hidden])) nav button{padding-inline:9px}
+ header:has(#launchGame:not([hidden])) .headRight{gap:7px}
+}
+@media(max-width:1060px){
+ header:has(#launchGame:not([hidden])) .brand div{display:none}
+}
+@media(max-width:825px){
+ #launchGame{min-width:114px;padding-inline:8px;font-size:12px;gap:5px}
+ header:has(#launchGame:not([hidden])) #sync{gap:6px;padding-inline:8px}
 }

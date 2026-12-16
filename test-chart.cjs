@@ -59,36 +59,60 @@ model.driving=false;model.navigation=player;chart.set(model);settle();
 assert.ok(labels.some(([s])=>s==='YOU'));assert.equal(click(400,300).cat,'Player');
 player.yaw=undefined;model.options.headingUp=true;chart.set(model);settle();
 colocated(world(400,300),player);
+// The truck is the active cursor, even when the original pawn is elsewhere.
+// The barge remains a distinct, selectable marker while exploring.
+const truck={x:9,y:15,yaw:90};
+const seated={...model,runner:true,navigation:truck,options:{...model.options,headingUp:false}};
+chart.set(seated);settle();
+colocated(world(400,300),truck);
+assert.equal(click(400,300).cat,'Runner');
+assert.equal(selection.name,'Surface Runner (8×8)');
+assert.equal(click(550,300).cat,'Boat');
+assert.equal(click(565,315),null);
+assert.ok(labels.some(([s])=>s==='8×8'));
+assert.ok(!labels.some(([s])=>s==='YOU'||s==='BOAT'));
+const body=strokes.find(([d])=>d?.startsWith('M-6 -13H6'));
+assert.equal(body[0].split('v5h-3.5Z').length-1,8);
+assert.ok(strokes.some(([d])=>d?.startsWith('M0 -21L7')));
+chart.set({...seated,boat:null,navigation:{...truck,yaw:null}});settle();
+assert.equal(click(400,300).cat,'Runner');
+assert.ok(strokes.some(([d])=>d===body[0]));
+assert.ok(!strokes.some(([d])=>d?.startsWith('M0 -21L7')),'no direction until heading arrives');
+chart.set(model);settle();
+assert.equal(click(400,300).cat,'Player');
+assert.ok(!labels.some(([s])=>s==='8×8'));
 chart.fit(true);settle();assert.equal(chart.region(),true);
-console.log('Chart checks passed: rotated terrain, boat/player, discovery, route, heading, hit tests, pin, pan and zoom.');
+console.log('Chart checks passed: rotated terrain, boat/player/8×8, discovery, route, heading, hit tests, pin, pan and zoom.');
 
 // Read the screen-up bearing through the pin projection and the marker angle
 // from the actual rendered stroke. Neither depends on the animation algorithm.
 const deg=180/Math.PI;
 const wrap=a=>Math.atan2(Math.sin(a/deg),Math.cos(a/deg))*deg;
-function renderedHeading(driving,headingUp){
+function renderedHeading(cursor,headingUp){
  const c=world(400,300),n=world(400,200);
  const up=Math.atan2(n.x-c.x,c.y-n.y)*deg;
- const marker=strokes.find(([path])=>path?.startsWith(driving?'M0 -20L10':'M0 -17L12'));
- assert.ok(marker,'missing '+(driving?'boat':'player')+' cursor');
+ const prefix={boat:'M0 -20L10',player:'M0 -17L12',runner:'M0 -21L7'}[cursor];
+ const marker=strokes.find(([path])=>path?.startsWith(prefix));
+ assert.ok(marker,'missing '+cursor+' cursor');
  const angle=marker[1]*deg;
  assert.ok(Math.abs(wrap(headingUp?angle:up))<.1,headingUp?'cursor must point up':'north must remain up');
  return wrap(up+angle);
 }
 
-for(const driving of [false,true])for(const headingUp of [false,true]){
- const mode=(driving?'boat':'player')+' / '+(headingUp?'heading up':'north up');
+for(const cursor of ['player','boat','runner'])for(const headingUp of [false,true]){
+ const driving=cursor==='boat',runner=cursor==='runner';
+ const mode=cursor+' / '+(headingUp?'heading up':'north up');
  const map=env.makeChart({close:noop,blank:noop,pinning:()=>false,select:noop,pin:p=>pin=p});
  const origin={x:9,y:18},session='test-'+mode;
  map.center(origin,100,true);
  let at=1700000000000;
  function sample(bearing,elapsed=250){
   const position={...origin,yaw:wrap(bearing-90)};
-  map.set({...model,player:driving?{...origin,yaw:15}:position,boat:driving?position:null,
-   navigation:position,driving,sampleAt:at+=elapsed,session,
+  map.set({...model,player:driving||runner?{...origin,yaw:15}:position,boat:driving?position:null,
+   navigation:position,driving,runner,sampleAt:at+=elapsed,session,
    options:{headingUp},ports:[],target:null,trail:[],cells:[]});
  }
- const read=()=>renderedHeading(driving,headingUp);
+ const read=()=>renderedHeading(cursor,headingUp);
  sample(359);settle();
  function turn(from,to,idle=0){
   const expected=wrap(to-from),sign=Math.sign(expected),distance=Math.abs(expected);

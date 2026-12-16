@@ -121,6 +121,12 @@ function makeChart(actions){
  const arrow=new Path2D('M0 -17L12 12 0 7 -12 12Z');
  const hull=new Path2D('M0 -20L10 -6 8 14 -8 14 -10 -6Z');
  const cabin=new Path2D('M-5 -4L0 -7 5 -4 5 3 -5 3ZM-5 6H5V9H-5Z');
+ // Fixed screen-space dimensions, like the boat. Leave the body symmetric
+ // until a heading is available so a missing reading never points north.
+ const runnerBody=new Path2D('M-6 -13H6V13H-6Z'+
+  [-13,-6,1,8].map(y=>'M-11 '+y+'h3.5v5h-3.5ZM7.5 '+y+'h3.5v5h-3.5Z').join(''));
+ const runnerCab=new Path2D('M-4 -10H4L5 -6H-5ZM-4 -1H4V10H-4Z');
+ const runnerFront=new Path2D('M0 -21L7 -15H-7Z');
  function bearingCompass(x,y){
   ctx.save();ctx.translate(x,y);ctx.rotate(-turn);
   dot(0,0,21,'#557783','#081d28e8');
@@ -179,7 +185,7 @@ function makeChart(actions){
  function paint(now){
   schedule=0;if(!W||!H||!model.ports)return;
   orientation(now);
-  const {boat,target,ports,selected,active,trail,marks,hide,options,driving}=model;
+  const {boat,target,ports,selected,active,trail,marks,hide,options,driving,runner}=model;
   const player=nav();
   const north=cy<-500;
   const bg=ctx.createRadialGradient(W*.54,H*.48,10,W*.54,H*.48,Math.max(W,H)*.75);
@@ -310,12 +316,19 @@ function makeChart(actions){
    dot(0,0,65,null,grad);dot(0,0,43,'#78ffdc38');dot(0,0,24,'#78ffdc80','#50ebce16',1.4);
    if(heading!==null)ctx.rotate(heading-turn);
    ctx.fillStyle='#68ffe0';ctx.strokeStyle='#102a2e';ctx.lineWidth=2;
-   if(heading===null)dot(0,0,9,'#042929','#60fbe3',2);
+   if(runner){
+    ctx.stroke(runnerBody);ctx.fill(runnerBody);
+    if(heading!==null){
+     ctx.fillStyle='#115052';ctx.fill(runnerCab);
+     ctx.fillStyle='#ddfff7';ctx.stroke(runnerFront);ctx.fill(runnerFront);
+    }
+   }else if(heading===null)dot(0,0,9,'#042929','#60fbe3',2);
    else if(driving){
     ctx.stroke(hull);ctx.fill(hull);ctx.fillStyle='#115052';ctx.fill(cabin);
    }else{ctx.stroke(arrow);ctx.fill(arrow)}
-   ctx.restore();txt(driving?'BOAT':'YOU',x,y-34,11,'#88fbe1','center',true);
-   hits.push({x,y,r:20,p:{...player,name:driving?'Your boat':'Your location',cat:driving?'Boat':'Player'}})
+   ctx.restore();txt(runner?'8×8':driving?'BOAT':'YOU',x,y-34,11,'#88fbe1','center',true);
+   hits.push({x,y,r:20,p:{...player,name:runner?'Surface Runner (8×8)':driving?'Your boat':'Your location',
+    cat:runner?'Runner':driving?'Boat':'Player'}})
   }
  }
  function center(p,z,follow=false){if(!p)return;cx=p.x;cy=p.y;following=follow;zoom=clamp(z||zoom);draw()}

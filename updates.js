@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
-// One background check per desktop session. The host owns confirmation,
-// verification and installation. The startup path never requests an install.
+// Background checks can offer patch notes. The host owns confirmation,
+// verification and installation. No automatic check requests an install.
 // The viewer can request only the version offered by the last successful check.
-function makeUpdateChecker({$,modal,icon,esc,get,set}){
+function makeUpdateChecker({$,modal,icon,esc,get,set,canPrompt=()=>true}){
  const api=WatchkeeperRelease;
  const messages={
   missing:'This repository is unavailable. Check that the address is correct and the repository is public.',
@@ -24,13 +24,34 @@ function makeUpdateChecker({$,modal,icon,esc,get,set}){
   failed:'Watchkeeper could not start the update. Check your disk space and try again.'
  };
  let version='',fixed='',source='',serial=0,canInstall=false,offer=null,installing=false;
- let started=false,pending=null,notice=null;
+ let started=false,pending=null,notice=null,bundled=null,queued=false,seen='',nextCheck=Infinity;
+ const interval=30*60*1000;
+ // Release bodies may include a lengthy install guide. Prefer the patch
+ // notes section, and never render HTML or follow links supplied in it.
+ function patchNotes(notes){
+  const lines=notes.split('\n');
+  const start=lines.findIndex(line=>/^#{1,3}\s+(patch notes|what['’]s new|what changed)\s*$/i.test(line));
+  const body=[];
+  for(const line of lines.slice(start+1)){
+   if(start>=0?/^#{1,2}\s/.test(line):/^#{1,2}\s+(install|updat|other files|download)/i.test(line))break;
+   const text=line.replace(/^#{1,6}\s+/,'').replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/g,'$1')
+    .replace(/\*\*|`/g,'').trim();
+   if(text)body.push(esc(text));
+  }
+  if(!body.length)return 'See the release page for details.';
+  const bullet=/^[-*+]\s+/;
+  if(body.every(line=>bullet.test(line)))
+   return '<ul>'+body.map(line=>'<li>'+line.replace(bullet,'')+'</li>').join('')+'</ul>';
+  return body.join('\n');
+ }
+ const notesSection=notes=>`<section class="updateNotes"><h3>Patch notes</h3><div tabindex="0">${patchNotes(notes)}</div></section>`;
  const active=n=>n===serial&&$('#dialog').open&&$('#updateBody');
  const button=(action,label)=>`<button class="secondary" data-action="${action}">${esc(label)}</button>`;
  function display(title,text,options={}){
   const box=$('#updateBody');
   if(!box)return;
   const details=options.release;
+  const local=options.installed&&bundled;
   const close=$('#dialogin button[data-action="close"]');
   if(close)close.disabled=installing;
   const setup=details?.setup;
@@ -38,17 +59,19 @@ function makeUpdateChecker({$,modal,icon,esc,get,set}){
   const checksum=setup?setup.sha256:details?.sha256;
   const download=setup?'Setup':'Windows ZIP';
   box.innerHTML=`<div class="updateMeta"><span>Installed</span><b>${version?'v'+esc(version):'Reading version…'}</b></div>
-   ${source&&!options.configure?`<div class="updateMeta"><span>GitHub</span><b>${esc(source)}</b></div>`:''}
+   ${source&&!offer&&!options.configure?`<div class="updateMeta"><span>GitHub</span><b>${esc(source)}</b></div>`:''}
    <div role="status" class="updateNotice ${options.error?'issue':''}">
-    <h3>${esc(title)}</h3>${text?`<p>${esc(text)}</p>`:''}
+    <h3>${esc(title)}</h3>${text&&!offer?`<p>${esc(text)}</p>`:''}
     ${installing?`<progress aria-label="${esc(title)}"></progress>`:''}</div>
    ${options.configure?`<label for="updateRepo">Public GitHub repository</label>
     <input type="text" id="updateRepo" class="box" value="${esc(source)}" autocomplete="off" spellcheck="false" placeholder="https://github.com/username/Watchkeeper" maxlength="180">
     <p class="updateSmall">Use the publisher’s repository. Only its public releases will be checked. Never paste a password or token.</p>`:''}
-   ${offer?`<button type="button" class="primary updateInstall" data-action="installUpdate">${icon('download')}Download &amp; Install Update</button>
+   ${local?notesSection(local.patchNotes):details&&!options.current?notesSection(details.notes):''}
+   ${offer?`<p class="updateSmall">${esc(text)}</p>
+    <div class="updateChoice"><button type="button" class="primary updateInstall" data-action="installUpdate">${icon('download')}Download &amp; Install Update</button>${button('close','Later')}</div>
+    <details><summary>More options</summary>
     <p class="updateSmall">Watchkeeper keeps your layouts, settings and pins. ${setup?'Use Setup for mod updates or to change automatic launch.':'If the notes mention a mod update, install it separately from the Windows ZIP.'}</p>`:''}
    ${details?`
-    ${options.current?'':`<section class="updateNotes"><h3>What changed</h3><p>${esc(details.notes||'See the release page for details.')}</p></section>`}
     ${offer?'':`<p class="updateSmall">${setup?'Close the game and Watchkeeper before running Setup.':'Close the game and Watchkeeper before replacing the app files. Keep your viewer profile to preserve layouts, settings and pins.'}</p>`}
     ${checksum?`<details><summary>SHA-256 for ${setup?'Setup':'the Windows ZIP'}</summary><code>${esc(checksum)}</code></details>`:''}
    `:''}
@@ -56,7 +79,9 @@ function makeUpdateChecker({$,modal,icon,esc,get,set}){
     <a class="${offer?'':'primary'}" target="_blank" rel="noopener noreferrer" href="${esc(link)}">${offer?'':icon('download')}Download ${download}</a>
     <a target="_blank" rel="noopener noreferrer" href="${esc(details.url)}">View release</a>${notice?button('checkAgain','Check again'):''}`:button(options.retry?'updates':'checkAgain',options.configure?'Check and save':'Check again')}
     ${!fixed&&!options.configure&&!options.retry?button('changeSource','Change repository'):''}
-    <button class="sectionlink" data-action="close">${details&&!options.current?'Later':'Close'}</button></div>`}`;
+    ${offer?'':`<button class="sectionlink" data-action="close">${details&&!options.current?'Later':'Close'}</button>`}</div>`}
+   ${offer?'</details>':''}`;
+  if(local)markSeen(local.version,local.repository);
  }
  function configure(){
   if(fixed||installing)return;
@@ -74,53 +99,105 @@ function makeUpdateChecker({$,modal,icon,esc,get,set}){
  async function readBuild(){
   const data=await request('/api/update-info',false);
   if(!api.valid(data.version)||typeof data.repository!=='string'||api.repository(data.repository)!==data.repository)throw Error('invalid build');
+  bundled=data.canInstall===true&&data.repository&&typeof data.patchNotes==='string'&&data.patchNotes.trim()?data:null;
   return data;
  }
  function remember(result){
   if(notice===result)return;
   notice=result;
+  queued=false;
   const control=$('#checkUpdates');
   if(!control)return;
   control.classList.toggle('updateReady',!!notice);
   control.title=notice?'Review Watchkeeper v'+notice.latest.version+' before installing':'Check for updates';
   control.innerHTML=notice?icon('download')+'Update available':icon('refresh')+'Check for updates';
  }
+ // The host clears its verified offer on a new request. Keep the reminder
+ // through outages, but refresh before exposing Install again.
+ function invalidate(){
+  queued=false;
+  if(notice)notice.stale=true;
+ }
  function startup(){
-  if(started||serial)return pending;
+  if(started)return pending;
   started=true;
+  if(serial){nextCheck=Date.now()+interval;return pending}
+  return background();
+ }
+ function fresh(version,repo){
+  const last=seen||get('patchNotes.'+repo,'');
+  return !api.valid(last)||api.compare(version,last)>0;
+ }
+ function markSeen(version,repo){
+  if(!fresh(version,repo))return;
+  seen=version;
+  set('patchNotes.'+repo,seen);
+ }
+ function promptIfReady(){
+  if(!queued||pending||installing||$('#dialog').open||!canPrompt())return;
+  queued=false;
+  if(notice){void open();return}
+  if(!bundled||!fresh(bundled.version,bundled.repository))return;
+  // The installed build has its own notes, even before publication or offline.
+  // A release preview seen before the update counts as the same announcement.
+  offer=null;
+  modal("What's new in Watchkeeper",'<div id="updateBody"></div>');
+  $('#updateBody').innerHTML=`<div class="updateMeta"><span>Installed</span><b>v${esc(bundled.version.replace(/^v/,''))}</b></div>
+   ${notesSection(bundled.patchNotes)}
+   <div class="updateButtons"><button class="primary" data-action="close">Got it</button></div>`;
+  markSeen(bundled.version,bundled.repository);
+ }
+ // Called by the desktop's existing one-second heartbeat. Defer the dialog
+ // while the player is working, without repeating requests to GitHub.
+ function tick(){
+  if(pending||installing||$('#dialog').open)return;
+  if(Date.now()>=nextCheck)return background();
+  promptIfReady();
+ }
+ function background(){
+  const current=serial;
+  nextCheck=Date.now()+interval;
   pending=(async()=>{
    try{
     const data=await readBuild();
-    if(data.canInstall!==true||!data.repository)return null;
+    if(data.canInstall!==true||!data.repository){nextCheck=Infinity;return null}
     const rows=await request('/api/updates?repo='+data.repository,true);
-    if(!Array.isArray(rows))return null;
+    if(!Array.isArray(rows)){invalidate();return null}
     const latest=api.github(rows,data.repository);
     const result={data,latest};
-    if(latest&&api.compare(latest.version,data.version.replace(/^v/,''))>0)remember(result);
+    if(latest&&api.compare(latest.version,data.version)>0){
+     remember(result);
+     queued=current===serial&&fresh(latest.version,data.repository);
+    }else remember(null);
     return result;
-   }catch{return null} // Offline play and GitHub rate limits stay quiet.
-   finally{pending=null}
+   }catch{invalidate();return null} // Offline play and GitHub rate limits stay quiet.
+   finally{
+    pending=null;
+    if(!notice&&bundled)queued=current===serial&&fresh(bundled.version,bundled.repository);
+    promptIfReady();
+   }
   })();
   return pending;
  }
  function showRelease(latest){
   if(!latest){
-   display('No Windows release yet','Check again after the publisher releases a Windows build.');return;
+   display('No Windows release yet','Check again after the publisher releases a Windows build.',{installed:true});return;
   }
   const diff=api.compare(latest.version,version);
   if(diff>0){
    if(canInstall){
     remember({data:{version,repository:fixed,canInstall},latest});
     if(latest.sha256)offer=latest;
+    markSeen(latest.version,fixed);
    }
    display('Update available · v'+latest.version,offer
     ?'Close the game first. After you confirm, Watchkeeper will verify the download, install it and restart.'
     :latest.setup?'Download Setup to install this release.':'Download the Windows ZIP to install this release manually.',{release:latest});
   }
   else if(latest.version===version&&latest.setup)display('You’re up to date',
-   'Run Setup to change live tracking or automatic launch.',{release:latest,current:true});
-  else if(diff===0)display('You’re up to date','This is the latest published Windows version.');
-  else display('No newer release','The newest published version is v'+latest.version+'. Your installed version is newer.');
+   'Run Setup to change live tracking or automatic launch.',{release:latest,current:true,installed:true});
+  else if(diff===0)display('You’re up to date','This is the latest published Windows version.',{installed:true});
+  else display('No newer release','The newest published version is v'+latest.version+'. Your installed version is newer.',{installed:true});
  }
  async function check(){
   if(installing)return;
@@ -139,20 +216,21 @@ function makeUpdateChecker({$,modal,icon,esc,get,set}){
   if(!repo)return configure();
   const id=++serial;
   source=repo;
-  remember(null);
+  invalidate();
   display('Checking for updates…','Looking for published Windows releases, including betas.',{wait:true});
   try{
    const rows=await request('/api/updates?repo='+repo,true);
    if(!active(id))return;
    if(!Array.isArray(rows)){
     const why=Object.hasOwn(messages,rows?.error)?messages[rows.error]:messages.invalid;
-    display('Check unsuccessful',why,{error:true});return;
+    display('Check unsuccessful',why,{error:true,installed:true});return;
    }
    const latest=api.github(rows,repo);
+   remember(null);
    if(!fixed)set('releaseRepo',repo);
    showRelease(latest);
   }catch(error){
-   if(active(id))display('Check unsuccessful',error.name==='TimeoutError'?messages.timeout:messages.unavailable,{error:true});
+   if(active(id))display('Check unsuccessful',error.name==='TimeoutError'?messages.timeout:messages.unavailable,{error:true,installed:true});
   }
  }
  async function install(){
@@ -199,7 +277,7 @@ function makeUpdateChecker({$,modal,icon,esc,get,set}){
   try{
    // Join an in-flight startup check. A completed newer release can be
    // reviewed immediately. The host checks the asset again after consent.
-   const result=pending?await pending:notice;
+   const result=pending?await pending:notice?.stale?null:notice;
    if(!active(id))return;
    const data=result?.data||await readBuild();
    if(!active(id))return;
@@ -212,5 +290,5 @@ function makeUpdateChecker({$,modal,icon,esc,get,set}){
    if(active(id))display('Version unavailable','Reopen Watchkeeper and try again.',{error:true,retry:true});
   }
  }
- return {open,check,configure,install,startup,get installing(){return installing}};
+ return {open,check,configure,install,startup,tick,get installing(){return installing}};
 }

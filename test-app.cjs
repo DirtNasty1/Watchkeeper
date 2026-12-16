@@ -119,6 +119,34 @@ function delay(url){
   return ()=>{pending=null;release()};
 }
 
+async function checkRunner(){
+  click({tab:'chart'});
+  clock+=1000;
+  state.live={...tick(),runner:{x:40,y:7,yaw:-90,speed:12.5}};
+  await periodic();
+  assert.ok(chartModel.runner && !chartModel.driving);
+  assert.equal(chartModel.navigation.x,40);
+  assert.match(html('#readout'),/8×8 speed.*45\.0 km\/h/);
+  assert.doesNotMatch(html('#readout'),/ kn/);
+  assert.ok($('#readout').classList.contains('runner'));
+  await step({driving:false});
+  assert.equal(chartModel.runner,false);
+  assert.equal(chartModel.navigation.yaw,125);
+  assert.ok(!$('#readout').classList.contains('runner'));
+  click({action:'nav'});
+  assert.match(html('#dialogin'),/data-nav="runner"/);
+  click({nav:'runner'});
+  assert.ok(chartModel.runner);
+  assert.doesNotMatch(html('#readout'),/ kn|km\/h/);
+  await step({driving:false,dx:.1});
+  assert.match(html('#readout'),/Course.*Est. speed.*36\.0 km\/h/);
+  assert.equal(chartModel.trail.at(-1).runner,true);
+  click({nav:'auto'});
+  assert.equal(chartModel.runner,false);
+  assert.match(html('#readout'),/9\.7 kn/);
+  assert.doesNotMatch(html('#readout'),/km\/h/);
+}
+
 async function checkFastFeed(){
   click({tab:'chart'});
   // Legacy feeds and saves must not start a second state or save request.
@@ -500,7 +528,58 @@ async function checkFirstSave(){
   console.log('First-run guidance, live tracking before a save and automatic save detection passed.');
 }
 
+async function checkGameLauncher(){
+  const existing=state.slots;
+  state.slots=[];state.live=null;
+  let reply='starting';
+  const requests=[];
+  launch({async fetch(url,options){
+    if(url!=='/api/launch-game')return globals.fetch(url,options);
+    requests.push(options);
+    return {ok:true,json:async()=>({status:reply})};
+  }});
+  await settle();
+  const button=$('#launchGame'),start=()=>click({action:'launchGame'});
+  assert.equal(button.hidden,true,'No desktop launch capability in the browser viewer');
+  start();assert.equal(requests.length,0);
+  state.gameStatus='closed';await periodic();
+  assert.equal(button.hidden,false,'Available without any save, mod or live signal');
+  assert.equal(button.disabled,false);
+  assert.equal(requests.length,0,'Never launch automatically');
+  start();start();
+  assert.equal(button.disabled,true);
+  await settle();
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].method,'POST');
+  assert.equal(requests[0].headers['X-Watchkeeper-Launch'],'1');
+  assert.equal(requests[0].body,undefined);
+  assert.match($('#launchLabel').textContent,/Starting/);
+  state.gameStatus='starting';await periodic();start();
+  assert.equal(requests.length,1);
+  state.gameStatus='running';await periodic();start();
+  assert.equal(button.hidden,true,'Main menu counts as running even with no save');
+  assert.equal(requests.length,1);
+  state.gameStatus='closed';await periodic();
+  assert.equal(button.hidden,false,'Reappears after exit');
+  assert.equal($('#launchLabel').textContent,'Launch Game');
+  reply='failed';start();await settle();
+  assert.match($('#toast').textContent,/Could not open Steam/);
+  assert.equal(button.disabled,false,'A launch failure permits a retry');
+  reply='running';start();await settle();
+  assert.equal(button.hidden,true,'Steam opened the game between status check and click');
+  state.gameStatus='starting';await periodic();
+  state.gameStatus='closed';await periodic();
+  assert.match($('#toast').textContent,/Check Steam/);
+  assert.equal(button.disabled,false,'Steam timeout permits a retry');
+  offline=true;await periodic();
+  assert.equal(button.hidden,true);
+  offline=false;state.gameStatus='unavailable';await periodic();
+  assert.equal(button.hidden,true);
+  delete state.gameStatus;state.slots=existing;
+  console.log('Steam button visibility, launch request, duplicate clicks, game exit and retry passed.');
+}
 async function main(){
+  await checkGameLauncher();
   await checkFirstSave();
   memory.clear();saveReads=0;
   launch();
@@ -685,6 +764,7 @@ async function main(){
   assert.match(html('#rail'),/2 \/ 4/);
   click({tab:'storage'});
   assert.ok(cargoProps.inventory==null);
+  await checkRunner();
   await checkFastFeed();
   await checkDashboard();
   await checkLayouts();
@@ -701,14 +781,18 @@ async function main(){
     throw Error('Unexpected update request '+url);
   }});
   await settle();
-  assert.equal($('#dialog').open,false);
+  assert.equal($('#dialog').open,true);
+  assert.match(html('#updateBody'),/Patch notes/);
+  assert.match(html('#updateBody'),/Later/);
   assert.match(html('#checkUpdates'),/Update available/);
   assert.ok($('#checkUpdates').classList.contains('updateReady'));
+  click({action:'close'});await periodic();
+  assert.equal($('#dialog').open,false);
   click({action:'updates'});await settle();
   assert.match(html('#updateBody'),/Download &amp; Install Update/);
   click({action:'close'});await periodic();await settle();
   assert.deepEqual(updateRequests,['/api/update-info','/api/updates?repo='+repo]);
-  console.log('Desktop startup shows an update once and waits for a player decision.');
+  console.log('Desktop opens patch notes once and keeps the update available after Later.');
   console.log('App integration passed for custom layouts, view transitions, automatic dashboard views, inventory changes, navigation, subsecond turns, live and saved readings, quest pins, settings, storage chart links, history and disconnects.');
 }
 main().catch(error=>{console.error(error);process.exitCode=1});

@@ -2,23 +2,30 @@ WATCHKEEPER  |  The Last Caretaker
 Windows companion, beta
 
 INSTALL
-1. Download Watchkeeper-Setup-0.1.0-beta.4.exe under Assets.
-   https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.4
+1. Download Watchkeeper-Setup-0.1.0-beta.5.exe under Assets.
+   https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.5
 2. Close The Last Caretaker and Watchkeeper, then run Setup. The default installation reads your saves without any mods. For live tracking or automatic launch, see the optional steps below.
-3. Choose Install, then Launch Watchkeeper. Start a new game or load a world and check Save source using the top-right status button.
+3. Choose Install, then Launch Watchkeeper. Click Launch Game to start The Last Caretaker through Steam. Start a new game or load a world and check Save source using the top-right status button.
 
 No saves yet? You can install Watchkeeper first. Save once in the game or wait for an autosave. Watchkeeper detects it automatically. With live tracking enabled, your position can appear as soon as the world loads.
 
 Setup installs for your Windows account and adds a Start menu entry. You can turn off Create a desktop shortcut. If needed, select Get WebView2 to install Microsoft's runtime.
 https://developer.microsoft.com/microsoft-edge/webview2/
 
+LAUNCH GAME
+The Windows app shows Launch Game at the top right while The Last Caretaker is closed. It uses Steam and works without mods. If the game hasn't opened after 45 seconds, you can try again. When you open Watchkeeper yourself, it stays open after you quit the game.
+
 FEEDBACK
 Choose Feedback, then Report a bug or Suggest a feature. Enter a summary and details. Open on GitHub sends the draft and app version to GitHub. Sign in there, review and submit to post it publicly. You can also use Copy for Discord, then paste and send the draft yourself. Keep personal information and save files out of public reports.
 
 UPDATES
-The official Windows app checks GitHub releases, including betas, once in the background each time Watchkeeper opens, even when it starts with the game. You can also click Check for updates at the bottom of the window.
+Starting with Beta 5, the official Windows app checks GitHub for new releases, including betas, when it opens and every 30 minutes while it runs. You can also click Check for updates at the bottom of the window.
 
-When a newer Windows release is available, the button changes to Update available. Click it to read the release notes. You can keep playing. Nothing downloads or installs until you confirm.
+Watchkeeper opens the patch notes automatically once for each new version it finds. Choose Later to keep playing. Update available stays at the bottom of the window so you can return to the notes. Watchkeeper downloads and installs the update only after you confirm.
+
+If you missed the notes before installing, What's new in Watchkeeper shows them on first launch, even offline. Click Got it to dismiss them. When no newer update is available, Check for updates also shows the notes for the version you're running.
+
+Still on Beta 4? Look for Update available at the bottom of the window or click Check for updates. Automatic patch notes and repeat checks start after you upgrade.
 
 When you're ready, close the game. If Watchkeeper closes too, reopen it from Start. Click Update available, choose Download & Install Update and confirm. Leave Watchkeeper open while it verifies the download. The app restarts with your layouts, pins and settings intact.
 
@@ -59,7 +66,9 @@ Open Chart and choose the view you want to change. Use Edit layout to move the m
 Save layout keeps your changes. Cancel keeps your earlier layout. Undo reverses one edit. Reset followed by Save layout restores this view to its original design. With a panel focused, use arrow keys to move and Shift + arrows to resize. Ctrl+Z undoes, Ctrl+S saves and Esc cancels. To resume automatic view switching after manually selecting a view, choose Auto.
 
 CHART CONTROLS
-Drag to pan, scroll to zoom, F to follow your player, / to search, Esc to return. Search by name or enter X, Y. Right-click to drop a custom pin. The region selector switches between Open Sea and Frozen Sea. The map layers button controls markers, trail, names and the explored area. Two nearby markers may overlap at low zoom. Search or zoom in to select either. The cyan shading represents explored water. Contours are softened edges of those saved cells. Use the Player or Boat menu to select Auto, Player, or Boat. Auto switches at the helm when driving status is available. Otherwise it estimates from movement. Heading follows the bow in boat mode when available. Course means direction of travel is being used. Enable Rotate chart with heading to keep your direction up. Travel history is stored locally for up to 12,000 sampled points. Use the same menu to stop recording or Logbook to review or clear it.
+Drag to pan, scroll to zoom, F to follow your player, / to search, Esc to return. Search by name or enter X, Y. Right-click to drop a custom pin. The region selector switches between Open Sea and Frozen Sea. The map layers button controls markers, trail, names and the explored area. Two nearby markers may overlap at low zoom. Search or zoom in to select either. The cyan shading represents explored water. Contours are softened edges of those saved cells. Open the navigation menu on the map to choose Auto, Player, Boat or 8×8. Auto switches at the helm when driving status is available. Otherwise it estimates from movement. Heading follows the bow in boat mode when available. Course means direction of travel is being used. Enable Rotate chart with heading to keep your direction up. Travel history is stored locally for up to 12,000 sampled points. Use the same menu to stop recording or Logbook to review or clear it.
+
+With the Beta 5 live tracking mod, Auto uses a rotating truck icon and shows speed in km/h while you drive the Surface Runner (8×8). The in-app updater keeps your current mod. For automatic detection, close the game and Watchkeeper and run Beta 5 Setup with Live tracking checked. With an older live mod, select 8×8 for an estimate based on player movement. The marker follows your direction of travel, including when reversing. Choose Auto again when you get out.
 
 Choose a location or a quest and select Set course. The route is a straight line in Watchkeeper. Coordinates are approximate, with east +X and south +Y. 1 unit = 100 m. Use the in-game gate to cross between regions. Boat speed is in knots. ETA assumes a steady speed. Grid includes connected modules, Boat uses the total reported by the vessel and Main covers only the original tank or battery. Saved shows the selected save's value. Choose Alerts to change warning levels and enable sounds for live readings. Find fuel points to the nearest refuel outpost. Its remaining stock is unknown.
 

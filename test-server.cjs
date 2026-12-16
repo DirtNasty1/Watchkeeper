@@ -59,6 +59,7 @@ async function run(){
  const live=(await state()).live;
  assert.deepEqual(live.player,{x:12.45,y:-2.81,z:4,yaw:12});
  assert.equal(live.boat.x,12.45);
+ assert.equal(live.runner,null);
  assert.equal(live.at,at*1000);
  assert.deepEqual(await frame(),live,'The original bridge should still work');
  fs.writeFileSync(file,'{"player":');
@@ -86,14 +87,17 @@ async function run(){
  assert.deepEqual(a.vessel,sample.vessel);assert.deepEqual(a.quests,sample.quests);
  assert.deepEqual((await state()).live,a);
  assert.strictEqual(position(),position(),'Unchanged bytes should reuse the parsed object');
- const next={...sample,seq:2,player:{...p,yaw:45}};
+ const next={...sample,seq:2,player:{...p,yaw:45},runner:{x:15300,y:25000,z:420,yaw:0,speed:10.5}};
  const stamp2=write(next,start+125);
  const b=await frame();
  assert.equal(b.at,stamp2);assert.equal(b.player.yaw,45);assert.ok(b.at>a.at);
- write({...next,seq:3,player:{...p,yaw:62}},start+125);
+ assert.deepEqual(b.runner,{x:1.53,y:2.5,z:4.2,yaw:0,speed:10.5});
+ assert.deepEqual((await state()).live,b,'Both endpoints must agree on the vehicle being driven');
+ write({...sample,seq:3,player:{...p,yaw:62}},start+125);
  const c=await frame();
  assert.equal(c.at,b.at+1,'A distinct sequence must survive a file time collision');
  assert.equal(c.seq,3);assert.equal(c.player.yaw,62);
+ assert.equal(c.runner,null,'Exiting the 8x8 must clear the previous runner reading');
  // The slow endpoint owns cargo. Verify a transfer without touching any save.
  const cargo={at:now,session:sample.session,aboard:true,pack:{usedSlots:1,maxSlots:15},
   backpack:[{id:'DA_Material_Test',count:2}],
@@ -181,7 +185,16 @@ async function run(){
   assert.ok(rejected.live);
   assert.equal(rejected.inventory,null,'An invalid live session cannot select any inventory');
  }
- console.log('HTTP, save loading, motion, inventory transfers, expiry, session, partial and title-screen checks passed.');
+ const truck={...sample,session:'test-truck',boat:null,player:{x:0,y:0,z:0,yaw:0},runner:{x:25000,y:-14000}};
+ write(truck,start+1500);
+ assert.deepEqual((await frame()).runner,{x:2.5,y:-1.4,z:null,yaw:null,speed:null},'A truck alone supplies a live position');
+ write({...truck,seq:2,runner:{...truck.runner,speed:0}},start+1600);
+ assert.equal((await frame()).runner.speed,0,'A stopped truck is distinct from an unavailable speed');
+ write({...next,seq:3,session:truck.session,runner:{x:'bad',y:0}},start+1700);
+ const malformed=await frame();
+ assert.equal(malformed.runner,null);
+ assert.deepEqual(malformed.boat,live.boat,'An invalid truck must not suppress the player or boat signal');
+ console.log('HTTP, save loading, motion, 8x8, inventory transfers, expiry, session, partial and title-screen checks passed.');
 }
 run().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{
  server.close();for(const p of [file,cargoFile])if(fs.existsSync(p))fs.unlinkSync(p);fs.rmdirSync(tmp);

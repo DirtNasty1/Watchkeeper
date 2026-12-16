@@ -43,6 +43,60 @@ test('Vessel heading follows the bow even when drifting sideways or reversing', 
   close(noVesselYaw.smooth,12*.33+14*.67);
 });
 
+test('8×8 follows the chassis while reversing, without borrowing boat or camera readings', () => {
+  const riding=(s,x,speed,yaw)=>({...tick(s,north,east,{speed:20,driving:true}),runner:{x,y:2,yaw,speed}});
+  const start=H.sample(riding(1,1,0,0));
+  assert.ok(start.runner && start.direct && !start.driving);
+  assert.equal(start.speed,0);
+  assert.equal(start.heading,90);
+  assert.equal(start.nav.y,2);
+  const moving=H.sample(riding(2,.9,10,0),start);
+  assert.equal(moving.speed,10);
+  assert.equal(moving.heading,90);
+  close(H.route(moving.nav,point(1.9,2),moving.smooth).seconds,10);
+  const stop=H.sample(riding(3,.9,0,-90),moving);
+  assert.equal(stop.smooth,0);
+  assert.equal(stop.heading,0);
+  assert.equal(H.sample(riding(3,.9,1,0),null,'boat').speed,20);
+  assert.equal(H.sample(riding(3,.9,1,0),null,'player').nav,north);
+  const out=H.sample(tick(4,north,null),moving);
+  assert.ok(!out.runner && !out.driving);
+  assert.equal(out.speed,null);
+  assert.equal(out.smooth,null);
+  const trail=[];
+  for(const sample of [H.sample(tick(0,north,null)),start,moving,out])H.addPoint(trail,sample);
+  assert.deepEqual(trail.map(p=>[p.runner,p.break]),[[false,true],[true,true],[true,false],[false,true]]);
+});
+
+test('8×8 can estimate movement on older bridges and rejects gaps, warps and source changes', () => {
+  const frame=(s,x,session='a')=>tick(s,point(x,4,-90),null,null,session);
+  const manual=(s,x,prev,session)=>H.sample(frame(s,x,session),prev,'runner');
+  const initial=manual(1,1);
+  assert.ok(initial.runner && !initial.direct && initial.estimated);
+  assert.equal(initial.heading,null);
+  assert.equal(initial.speed,null);
+  const moved=manual(1.1,1.01,initial);
+  close(moved.speed,10);
+  assert.equal(moved.heading,90);
+  const stopped=manual(2,1.01,moved);
+  assert.equal(stopped.speed,0);
+  assert.equal(stopped.heading,90);
+  for(const bad of [manual(1.1,2,moved),manual(2,50,moved),manual(8,1.2,moved),manual(2,1.2,moved,'b')]){
+    assert.equal(bad.speed,null);
+    assert.equal(bad.heading,null);
+  }
+  const direct=(s,x,speed,prev)=>H.sample({...frame(s,0),runner:{x,y:5,speed}},prev);
+  const enter=direct(2,1.05,undefined,moved);
+  assert.equal(enter.speed,null);
+  const travel=direct(3,1.1,undefined,enter);
+  close(travel.speed,5);
+  assert.equal(travel.heading,90);
+  close(direct(4,1.2,0,travel).speed,10);
+  assert.equal(direct(4,1.1,0,travel).speed,0);
+  assert.equal(manual(4,1.2,travel).speed,null);
+  assert.equal(H.sample(frame(4,1.2),travel).runner,false);
+});
+
 test('Explicit controls take precedence over proximity and automatic selection', () => {
   const player = point(.07,0,90);
   const foot = tick(1,player,north,{driving:false});

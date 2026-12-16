@@ -66,8 +66,9 @@ function readFeed(file,now){
  if(!raw||!Number.isFinite(raw.at))return;
  const sourceAt=raw.at*1000, stamp=Math.trunc(before.mtimeMs), seq=raw.seq;
  if(!fresh(now,sourceAt)||seq!=null&&(!Number.isSafeInteger(seq)||seq<=0))return;
- const player=vec(raw.player),boat=vec(raw.boat),session=raw.session??null;
+ const player=vec(raw.player),boat=vec(raw.boat),runner=vec(raw.runner),session=raw.session??null;
  if(!player)return;
+ if(runner)runner.speed=Number.isFinite(raw.runner.speed)?raw.runner.speed:null;
  seenFeeds.set(file,bytes);
  let at=sourceAt;
  if(latest&&fresh(now,latest.stamp)){
@@ -80,8 +81,8 @@ function readFeed(file,now){
   if(latest&&fresh(now,latest.at)&&session===latest.session&&at<=latest.at)at=latest.at+1;
  }
  // Keep a sequence watermark even for an idle pawn on the title screen.
- const idle=!boat&&player.x===0&&player.y===0&&player.z===0&&player.yaw===0;
- const value=idle?null:{at,player,boat,vessel:raw.vessel??null,quests:raw.quests??null,session};
+ const idle=!boat&&!runner&&player.x===0&&player.y===0&&player.z===0&&player.yaw===0;
+ const value=idle?null:{at,player,boat,runner,vessel:raw.vessel??null,quests:raw.quests??null,session};
  if(value&&seq!=null)value.seq=seq;
  latest={file,stamp,sourceAt,seq,at,session,value};
 }
