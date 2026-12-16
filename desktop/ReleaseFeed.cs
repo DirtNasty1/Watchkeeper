@@ -12,7 +12,8 @@ using System.Web.Script.Serialization;
 // name from the update dialog. Requests are limited to the public GitHub API.
 internal static class ReleaseFeed {
     internal static readonly string Info=new JavaScriptSerializer().Serialize(new {
-        version=BuildInfo.Version,repository=BuildInfo.Repository,canInstall=UpdateInstall.Enabled
+        version=BuildInfo.Version,repository=BuildInfo.Repository,canInstall=UpdateInstall.Enabled,
+        patchNotes=BuildInfo.PatchNotes
     });
     static int busy;
     static string checkedRepo;

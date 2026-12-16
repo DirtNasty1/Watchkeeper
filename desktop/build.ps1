@@ -16,6 +16,10 @@ $compiler = Join-Path $BuildTools 'MSBuild\Current\Bin\Roslyn\csc.exe'
 if(!(Test-Path -LiteralPath $compiler -PathType Leaf)){throw 'Set -BuildTools to a Visual Studio 2022 installation with Roslyn.'}
 if(!(Test-Path -LiteralPath "$PSScriptRoot\parser\voyage.js" -PathType Leaf)){throw 'Run npm run build from the project root first.'}
 $utf8 = [Text.UTF8Encoding]::new($false)
+# Bundle the player-facing list, without the download links or install guide.
+$releaseText=[IO.File]::ReadAllText((Join-Path $work 'release-notes.md'))
+$patchNotes=[regex]::Match($releaseText,'(?ms)^## Patch notes[ \t]*\r?\n(.*?)(?=^## |\z)').Groups[1].Value.Trim()
+if (!$patchNotes -or $patchNotes.Length -gt 4000) {throw 'Include a short ## Patch notes section in release-notes.md.'}
 $buildInfo=@"
 using System.Reflection;
 [assembly: AssemblyTitle("Watchkeeper")]
@@ -25,6 +29,7 @@ using System.Reflection;
 internal static class BuildInfo {
     internal const string Version = "$version";
     internal const string Repository = "$Repository";
+    internal const string PatchNotes = @"$($patchNotes.Replace('"','""'))";
 }
 "@
 [IO.File]::WriteAllText("$PSScriptRoot\BuildInfo.g.cs",$buildInfo,$utf8)
@@ -111,6 +116,6 @@ foreach($file in 'chart.js','mark.svg','ship.svg','ports.js','style.css','helm.j
 foreach($file in 'feedback-model.js','feedback.js','feedback.css'){$arguments+="/resource:$work\$file,$file"}
 foreach($file in 'app.js','index.html'){$arguments+="/resource:$PSScriptRoot\$file,$file"}
 $arguments+="/resource:$PSScriptRoot\parser\voyage.js,voyage.js"
-& $compiler @arguments "$PSScriptRoot\Watchkeeper.cs" "$PSScriptRoot\WindowTitleBar.cs" "$PSScriptRoot\ReleaseFeed.cs" "$PSScriptRoot\BuildInfo.g.cs" "$PSScriptRoot\UpdateInstall.cs" "$PSScriptRoot\UpdateSwap.cs"
+& $compiler @arguments "$PSScriptRoot\Watchkeeper.cs" "$PSScriptRoot\GameLauncher.cs" "$PSScriptRoot\WindowTitleBar.cs" "$PSScriptRoot\ReleaseFeed.cs" "$PSScriptRoot\BuildInfo.g.cs" "$PSScriptRoot\UpdateInstall.cs" "$PSScriptRoot\UpdateSwap.cs"
 if ($LASTEXITCODE -ne 0) {throw 'Build failed'}
 Get-ChildItem -LiteralPath $output | Select-Object Name,Length

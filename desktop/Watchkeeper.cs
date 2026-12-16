@@ -17,6 +17,7 @@ using Microsoft.Web.WebView2.Wpf;
 internal static class Voyage
 {
     static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
+    internal static readonly GameLauncher Launcher = new GameLauncher();
     static readonly DateTime Epoch = new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc);
     static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"AppData","Local","Voyage","Saved");
     // Diagnostics only. Save and live readings also work without a Steam install.
@@ -101,6 +102,7 @@ internal static class Voyage
         public double at;
         public double? seq {get;set;}
         public Point3 player,boat;
+        public object runner {get;set;}
         public string session {get;set;}
         public object vessel {get;set;}
         public object quests {get;set;}
@@ -116,6 +118,21 @@ internal static class Voyage
     static Point3 Normalize(Point3 p){
         if(p==null || !p.x.HasValue || !p.y.HasValue || !(Math.Abs(p.x.Value)<200000000) || !(Math.Abs(p.y.Value)<200000000)) return null;
         return new Point3{x=p.x/10000,y=p.y/10000,z=p.z/100,yaw=p.yaw};
+    }
+    // Parse the optional truck separately so a bad field cannot discard a good player or barge reading.
+    static double? RunnerNumber(Dictionary<string,object> data,string key){
+        object value;
+        if(!data.TryGetValue(key,out value) || !(value is int || value is long || value is decimal || value is double)) return null;
+        double n=Convert.ToDouble(value);
+        return Double.IsNaN(n) || Double.IsInfinity(n) ? (double?)null : n;
+    }
+    static object NormalizeRunner(object raw){
+        var data=raw as Dictionary<string,object>;
+        if(data==null) return null;
+        var point=Normalize(new Point3{x=RunnerNumber(data,"x"),y=RunnerNumber(data,"y"),
+            z=RunnerNumber(data,"z"),yaw=RunnerNumber(data,"yaw")});
+        if(point==null) return null;
+        return new {point.x,point.y,point.z,point.yaw,speed=RunnerNumber(data,"speed")};
     }
     static void ReadFeed(long now){
         var file=new FileInfo(Feed);
@@ -139,7 +156,7 @@ internal static class Voyage
             double seq=s.seq.Value;
             if(!(seq>0 && seq<=9007199254740991d && seq==Math.Truncate(seq))) return;
         }
-        s.player=Normalize(s.player); s.boat=Normalize(s.boat);
+        s.player=Normalize(s.player); s.boat=Normalize(s.boat); s.runner=NormalizeRunner(s.runner);
         var p=s.player;
         if(p==null) return;
         lastBytes=bytes;
@@ -156,7 +173,7 @@ internal static class Voyage
            Fresh(now,latest.at) && s.at<=latest.at) s.at=latest.at+1;
         latest=s;
         latestWrite=write;
-        current=(s.boat==null && p.x==0 && p.y==0 && p.z==0 && p.yaw==0)?null:s;
+        current=(s.boat==null && s.runner==null && p.x==0 && p.y==0 && p.z==0 && p.yaw==0)?null:s;
         liveBytes=null;
     }
     static Signal Live(){
@@ -224,7 +241,8 @@ internal static class Voyage
             bridge=Game!=null && File.Exists(Path.Combine(Game,@"ue4ss\Mods\Watchkeeper\Scripts\main.lua")),failed=false};
         List<Slot> slots;
         try{slots=Slots();}catch(IOException){slots=new List<Slot>();}
-        return Json.Serialize(new {app="watchkeeper",slots=slots,live=live,inventory=Inventory(live),diagnostic=d});
+        return Json.Serialize(new {app="watchkeeper",slots=slots,live=live,inventory=Inventory(live),diagnostic=d,
+            gameStatus=Launcher.Status()});
     }
 }
 
@@ -351,19 +369,31 @@ class Watchkeeper:Window
             Close();
         }}
     }
+    bool TrustedAction(CoreWebView2WebResourceRequest request,string header){
+        var headers=request.Headers;
+        return view.CoreWebView2.Source==Origin && !UpdateSwap.AwaitingStartup &&
+            headers.Contains(header) && headers.GetHeader(header)=="1" &&
+            (!headers.Contains("Origin") || headers.GetHeader("Origin")==Origin.TrimEnd('/'));
+    }
     async void Respond(object sender, CoreWebView2WebResourceRequestedEventArgs e){
+        if(e.Request.Method=="POST" && e.Request.Uri==Origin+"api/launch-game"){
+            var result=!TrustedAction(e.Request,"X-Watchkeeper-Launch")?"unavailable":
+                installing?"busy":Voyage.Launcher.Launch();
+            var data=new JavaScriptSerializer().Serialize(new {status=result});
+            e.Response=env.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(data)),200,"OK",
+                "Content-Type: application/json; charset=utf-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff");
+            return;
+        }
         const string install=Origin+"api/install-update?version=";
         if(e.Request.Method=="POST" && e.Request.Uri.StartsWith(install,StringComparison.Ordinal)){
             var wait=e.GetDeferral();
             bool owner=false, restart=false;
             string error="invalid";
             try {
-                var requestHeaders=e.Request.Headers;
                 var version=e.Request.Uri.Substring(install.Length);
                 if(installing)error="busy";
-                else if(view.CoreWebView2.Source==Origin && !UpdateSwap.AwaitingStartup &&
-                        requestHeaders.Contains("X-Watchkeeper-Install") && requestHeaders.GetHeader("X-Watchkeeper-Install")=="1" &&
-                        (!requestHeaders.Contains("Origin") || requestHeaders.GetHeader("Origin")==Origin.TrimEnd('/'))){
+                else if(Voyage.Launcher.Starting)error="game";
+                else if(TrustedAction(e.Request,"X-Watchkeeper-Install")){
                     owner=installing=true;
                     // Return from the WebView event before opening a native modal.
                     await System.Threading.Tasks.Task.Yield();
