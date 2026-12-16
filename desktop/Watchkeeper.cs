@@ -1,0 +1,399 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Collections.Generic;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows;
+using System.Windows.Media;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
+
+// The virtual app origin serves local data. ReleaseFeed handles explicit
+// GitHub checks separately. The WebView never navigates to a remote page.
+internal static class Voyage
+{
+    static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
+    static readonly DateTime Epoch = new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc);
+    static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"AppData","Local","Voyage","Saved");
+    // Diagnostics only. Save and live readings also work without a Steam install.
+    static readonly string Game = LocateGame();
+    static string GameBinaryFolder(string outer) {
+        if (String.IsNullOrWhiteSpace(outer) || !Regex.IsMatch(outer, @"^[A-Za-z]:[\\/]")) return null;
+        try {
+            var bin = Path.Combine(outer,@"Voyage\Binaries\Win64");
+            if (File.Exists(Path.Combine(bin,"VoyageSteam-Win64-Shipping.exe"))) return bin;
+        } catch (ArgumentException) {} catch (IOException) {} catch (NotSupportedException) {}
+        return null;
+    }
+    static string LocateGame() {
+        string custom = Environment.GetEnvironmentVariable("WATCH_GAME");
+        if (!String.IsNullOrWhiteSpace(custom)) return GameBinaryFolder(custom);
+        var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try {
+            var steam = Microsoft.Win32.Registry.GetValue(
+                @"HKEY_CURRENT_USER\Software\Valve\Steam","SteamPath",null) as string;
+            if (!String.IsNullOrWhiteSpace(steam)) roots.Add(steam);
+        } catch (System.Security.SecurityException) {} catch (UnauthorizedAccessException) {} catch (IOException) {}
+        foreach (var name in new[]{"ProgramFiles(x86)","ProgramW6432","ProgramFiles"}) {
+            var folder = Environment.GetEnvironmentVariable(name);
+            if (!String.IsNullOrWhiteSpace(folder)) roots.Add(Path.Combine(folder,"Steam"));
+        }
+        foreach (var root in roots.ToArray()) {
+            if (!Regex.IsMatch(root, @"^[A-Za-z]:[\\/]")) continue;
+            try {
+                var index = new FileInfo(Path.Combine(root,@"steamapps\libraryfolders.vdf"));
+                if (!index.Exists || index.Length>2097152) continue;
+                foreach (Match m in Regex.Matches(File.ReadAllText(index.FullName),
+                    @"""path""\s+""([^""]+)""",RegexOptions.IgnoreCase))
+                    roots.Add(m.Groups[1].Value.Replace(@"\\",@"\"));
+            } catch (IOException) {} catch (UnauthorizedAccessException) {} catch (ArgumentException) {} catch (NotSupportedException) {}
+        }
+        foreach (var root in roots) {
+            var bin = GameBinaryFolder(root + @"\steamapps\common\Voyage");
+            if (bin!=null) return bin;
+        }
+        return null;
+    }
+    static readonly string Feed = Path.Combine(Root,"watchkeeper.json");
+    static long Time(DateTime t) { return (long)(t-Epoch).TotalMilliseconds; }
+    public class Slot {
+        public string id,tag,label;
+        public long at,size;
+        [ScriptIgnore] public string path;
+    }
+    public static List<Slot> Slots(){
+        var list = new List<Slot>();
+        var folder = Path.Combine(Root,"SaveGames");
+        if(!Directory.Exists(folder)) return list;
+        foreach(var dir in new[]{folder}.Concat(Directory.GetDirectories(folder))){
+            if ((File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0) continue;
+            foreach(var file in Directory.EnumerateFiles(dir,"*.sav")){
+                var m=Regex.Match(Path.GetFileName(file),@"(?:^|_)(AutoSave_)?([0-9]{1,7})\.sav$",RegexOptions.IgnoreCase);
+                if(!m.Success) continue;
+                var f=new FileInfo(file);
+                if(!f.Exists || (f.Attributes&FileAttributes.ReparsePoint)!=0) continue;
+                string id;
+                using(var hash=SHA256.Create())
+                    id=BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(file)),0,7).Replace("-","").ToLowerInvariant();
+                var at=Time(f.LastWriteTimeUtc);
+                list.Add(new Slot{path=file,id=id,at=at,size=f.Length,tag=id+"-"+at+"-"+f.Length,
+                  label=m.Groups[1].Success?"Autosave":"Manual "+(Int32.Parse(m.Groups[2].Value)+1)});
+            }
+        }
+        return list.OrderByDescending(x=>x.at).ToList();
+    }
+    public static byte[] Save(string tag){
+        var slot=Slots().FirstOrDefault(x=>x.tag==tag);
+        if(slot==null || slot.size<32 || slot.size>192*1024*1024) return null;
+        byte[] b;
+        using(var s=new FileStream(slot.path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){
+            if(s.Length!=slot.size) return null;
+            using(var r=new BinaryReader(s)) b=r.ReadBytes((int)slot.size);
+        }
+        return b.Length==slot.size && Time(File.GetLastWriteTimeUtc(slot.path))==slot.at ? b : null;
+    }
+    public class Point3 { public double? x,y,z,yaw; }
+    public class Signal {
+        public double at;
+        public double? seq {get;set;}
+        public Point3 player,boat;
+        public string session {get;set;}
+        public object vessel {get;set;}
+        public object quests {get;set;}
+    }
+    // State and live requests both run on the WebView dispatcher. Share the
+    // latest successful read and keep the last sequence even on the title screen.
+    static Signal latest,current;
+    static long latestWrite;
+    static double latestSource;
+    static byte[] lastBytes,liveBytes;
+    static readonly byte[] NullJson=Encoding.UTF8.GetBytes("null");
+    static bool Fresh(long now,double at){return Math.Abs(now-at)<5500;}
+    static Point3 Normalize(Point3 p){
+        if(p==null || !p.x.HasValue || !p.y.HasValue || !(Math.Abs(p.x.Value)<200000000) || !(Math.Abs(p.y.Value)<200000000)) return null;
+        return new Point3{x=p.x/10000,y=p.y/10000,z=p.z/100,yaw=p.yaw};
+    }
+    static void ReadFeed(long now){
+        var file=new FileInfo(Feed);
+        if(!file.Exists || (file.Attributes&FileAttributes.ReparsePoint)!=0) return;
+        long count=file.Length,ticks=file.LastWriteTimeUtc.Ticks;
+        long write=(ticks-Epoch.Ticks)/TimeSpan.TicksPerMillisecond;
+        if(count<2 || count>524288 || !Fresh(now,write)) return;
+        byte[] bytes;
+        using(var stream=new FileStream(Feed,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){
+            if(stream.Length!=count) return;
+            using(var reader=new BinaryReader(stream)) bytes=reader.ReadBytes((int)count);
+        }
+        // Lua rewrites the file in place. Retain the last good signal if
+        // this read crossed a write, and retry on the next request.
+        file.Refresh();
+        if(bytes.Length!=count || !file.Exists || file.Length!=count || file.LastWriteTimeUtc.Ticks!=ticks) return;
+        if(lastBytes!=null && lastBytes.SequenceEqual(bytes)) return;
+        var s=Json.Deserialize<Signal>(Encoding.UTF8.GetString(bytes));
+        if(s==null || !Fresh(now,s.at*1000)) return;
+        if(s.seq.HasValue){
+            double seq=s.seq.Value;
+            if(!(seq>0 && seq<=9007199254740991d && seq==Math.Truncate(seq))) return;
+        }
+        s.player=Normalize(s.player); s.boat=Normalize(s.boat);
+        var p=s.player;
+        if(p==null) return;
+        lastBytes=bytes;
+        if(latest!=null && Fresh(now,latestWrite)){
+            if(write<latestWrite) return;
+            if(s.seq.HasValue && latest.seq.HasValue && s.session==latest.session &&
+               s.seq.Value<=latest.seq.Value) return;
+        }
+        latestSource=s.at*1000;
+        // Legacy files contain epoch seconds only. The sequenced bridge can
+        // write several frames in one second, so expose millisecond UTC time.
+        s.at=s.seq.HasValue ? write : latestSource;
+        if(s.seq.HasValue && latest!=null && s.session==latest.session &&
+           Fresh(now,latest.at) && s.at<=latest.at) s.at=latest.at+1;
+        latest=s;
+        latestWrite=write;
+        current=(s.boat==null && p.x==0 && p.y==0 && p.z==0 && p.yaw==0)?null:s;
+        liveBytes=null;
+    }
+    static Signal Live(){
+        long now=Time(DateTime.UtcNow);
+        try{ReadFeed(now);}catch(Exception){ /* Retry partial writes on the next poll. */ }
+        return current!=null && Fresh(now,latestWrite) && Fresh(now,latestSource) &&
+            Fresh(now,current.at) ? current : null;
+    }
+    public static byte[] LiveJson(){
+        var sample=Live();
+        if(sample==null) return NullJson;
+        if(liveBytes==null) liveBytes=Encoding.UTF8.GetBytes(Json.Serialize(sample));
+        return liveBytes;
+    }
+    // The inventory file is read only on the slower state poll. Keep a
+    // complete snapshot through short writes, without extending either clock.
+    static Dictionary<string,object> cargo;
+    static long cargoWrite;
+    static double cargoSource;
+    static bool RecentCargo(long now,double at){return Math.Abs(now-at)<8000;}
+    static bool InventoryArray(Dictionary<string,object> data,string field){
+        object list;
+        return data.TryGetValue(field,out list) && list is System.Collections.IList;
+    }
+    static object Inventory(Signal live){
+        if(live==null || String.IsNullOrWhiteSpace(live.session)) return cargo=null;
+        long now=Time(DateTime.UtcNow);
+        if(cargo!=null && ((string)cargo["session"]!=live.session ||
+           !RecentCargo(now,cargoWrite) || !RecentCargo(now,cargoSource))) cargo=null;
+        try{
+            var file=new FileInfo(Path.Combine(Path.GetDirectoryName(Feed),"watchkeeper-inventory.json"));
+            if(!file.Exists || (file.Attributes&FileAttributes.ReparsePoint)!=0) return cargo=null;
+            long count=file.Length,ticks=file.LastWriteTimeUtc.Ticks;
+            long write=(ticks-Epoch.Ticks)/TimeSpan.TicksPerMillisecond;
+            if(count>1048576 || !RecentCargo(now,write)) return cargo=null;
+            if(count<2) return cargo;
+            byte[] bytes;
+            using(var stream=new FileStream(file.FullName,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){
+                if(stream.Length!=count) return cargo;
+                using(var reader=new BinaryReader(stream)) bytes=reader.ReadBytes((int)count);
+            }
+            file.Refresh();
+            if(!file.Exists) return cargo=null;
+            if(bytes.Length!=count || file.Length!=count || file.LastWriteTimeUtc.Ticks!=ticks) return cargo;
+            var data=Json.DeserializeObject(Encoding.UTF8.GetString(bytes)) as Dictionary<string,object>;
+            object session,at,aboard;
+            if(data==null || !data.TryGetValue("session",out session) || (session as string)!=live.session ||
+               !data.TryGetValue("at",out at) || !(at is int || at is long) ||
+               !(InventoryArray(data,"backpack") || InventoryArray(data,"boxes") ||
+                 (data.TryGetValue("aboard",out aboard) && aboard is bool))) return cargo=null;
+            double source=Convert.ToDouble(at)*1000;
+            if(!RecentCargo(now,source)) return cargo=null;
+            if(cargo!=null && source<cargoSource) return cargo;
+            cargoSource=source;
+            cargoWrite=write;
+            cargo=data;
+        }catch(FileNotFoundException){cargo=null;}
+         catch(DirectoryNotFoundException){cargo=null;}
+         catch(Exception){ /* A partial inventory must not interrupt live navigation. */ }
+        return cargo;
+    }
+    public static string State(){
+        var live=Live();
+        var d=new {game=Game!=null,loader=Game!=null && File.Exists(Path.Combine(Game,@"ue4ss\UE4SS.dll")),
+            bridge=Game!=null && File.Exists(Path.Combine(Game,@"ue4ss\Mods\Watchkeeper\Scripts\main.lua")),failed=false};
+        List<Slot> slots;
+        try{slots=Slots();}catch(IOException){slots=new List<Slot>();}
+        return Json.Serialize(new {app="watchkeeper",slots=slots,live=live,inventory=Inventory(live),diagnostic=d});
+    }
+}
+
+class Watchkeeper:Window
+{
+    const string Origin="https://watchkeeper.invalid/";
+    readonly WebView2 view=new WebView2();
+    System.Diagnostics.Process gameSession;
+    CoreWebView2Environment env;
+    readonly string home=AppDomain.CurrentDomain.BaseDirectory;
+    static readonly Dictionary<string,string> types=new Dictionary<string,string>{
+        {"index.html","text/html"},{"style.css","text/css"},{"app.js","text/javascript"},
+        {"chart.js","text/javascript"},{"ports.js","text/javascript"},
+        {"helm.js","text/javascript"},{"cargo.js","text/javascript"},{"cargo.css","text/css"},
+        {"dashboard.js","text/javascript"},{"deck.js","text/javascript"},{"deck.css","text/css"},
+        {"layout-grid.js","text/javascript"},{"layout.js","text/javascript"},
+        {"release.js","text/javascript"},{"updates.js","text/javascript"},{"updates.css","text/css"},
+        {"layout.css","text/css"},{"layout-panels.css","text/css"},
+        {"mark.svg","image/svg+xml"},{"ship.svg","image/svg+xml"},{"voyage.js","text/javascript"}
+    };
+    Watchkeeper(){
+        Title="Watchkeeper  |  The Last Caretaker";
+        Background=new SolidColorBrush(Color.FromRgb(9,23,31));
+        MinWidth=750;MinHeight=510;Width=1380;Height=860;
+        WindowStartupLocation=WindowStartupLocation.Manual;
+        ShowActivated=false;
+        var screen=System.Windows.Forms.Screen.AllScreens.FirstOrDefault(s=>!s.Primary)??System.Windows.Forms.Screen.PrimaryScreen;
+        var bounds=screen.WorkingArea;
+        using(var g=System.Drawing.Graphics.FromHwnd(IntPtr.Zero)){
+            var scale=96.0/g.DpiX;
+            Width=Math.Max(MinWidth,Math.Min(1510,bounds.Width*scale-24));
+            Height=Math.Max(MinHeight,Math.Min(940,bounds.Height*scale-24));
+            Left=(bounds.Left+bounds.Width/2.0)*scale-Width/2;
+            Top=(bounds.Top+bounds.Height/2.0)*scale-Height/2;
+        }
+        Content=view;
+        view.DefaultBackgroundColor=System.Drawing.Color.FromArgb(9,23,31);
+        Loaded+=OnLoaded;
+        Closed+=delegate{
+            if(gameSession!=null) gameSession.Dispose();
+            view.Dispose();
+        };
+    }
+    // Steam counts the automatically launched window as part of the game.
+    // Observe just this play session, without polling or closing the game.
+    void FollowSession(){
+        if(gameSession!=null) return;
+        try{
+            int session;
+            using(var self=System.Diagnostics.Process.GetCurrentProcess()) session=self.SessionId;
+            foreach(string name in new[]{"VoyageSteam-Win64-Shipping","Voyage"}){
+                foreach(var candidate in System.Diagnostics.Process.GetProcessesByName(name)){
+                    try{
+                        if(gameSession!=null || candidate.SessionId!=session || candidate.HasExited) continue;
+                        candidate.Exited+=delegate{
+                            if(!Dispatcher.HasShutdownStarted)
+                                Dispatcher.BeginInvoke(new Action(delegate{if(IsLoaded) Close();}));
+                        };
+                        candidate.EnableRaisingEvents=true;
+                        gameSession=candidate;
+                    } catch(InvalidOperationException){} catch(System.ComponentModel.Win32Exception){}
+                    finally {if(gameSession!=candidate) candidate.Dispose();}
+                }
+                if(gameSession!=null) return;
+            }
+            // The game can quit before the map has finished starting.
+            Close();
+        }catch(System.ComponentModel.Win32Exception){ /* Keep manual control if Windows denies the query. */ }
+    }
+    async void OnLoaded(object sender,RoutedEventArgs e){
+        try{
+            env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Watchkeeper","Viewer"));
+            if(!IsLoaded) return;
+            await view.EnsureCoreWebView2Async(env);
+            if(!IsLoaded) return;
+            var core=view.CoreWebView2;
+            core.Settings.AreHostObjectsAllowed=false;
+            core.Settings.IsWebMessageEnabled=false;
+            core.Settings.IsStatusBarEnabled=false;
+            core.NavigationStarting+=(s,a)=>{a.Cancel=a.Uri!=Origin;};
+            core.NewWindowRequested+=(s,a)=>{
+                a.Handled=true;
+                if(!a.IsUserInitiated || !ReleaseFeed.CanOpen(a.Uri))return;
+                try{
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(a.Uri){UseShellExecute=true});
+                }catch(Exception){ MessageBox.Show("Could not open your browser. Visit the GitHub repository shown in Updates.","Watchkeeper"); }
+            };
+            core.PermissionRequested+=(s,a)=>{a.State=CoreWebView2PermissionState.Deny;};
+            core.ContainsFullScreenElementChanged+=(s,a)=>{
+                var full=core.ContainsFullScreenElement;
+                WindowStyle=full?WindowStyle.None:WindowStyle.SingleBorderWindow;
+                WindowState=full?WindowState.Maximized:WindowState.Normal;
+            };
+            core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);
+            core.WebResourceRequested+=Respond;
+            core.Navigate(Origin);
+        }catch(Exception ex){if(IsLoaded){MessageBox.Show("Unable to open the chart. "+ex.Message,"Watchkeeper");Close();}}
+    }
+    async void Respond(object sender, CoreWebView2WebResourceRequestedEventArgs e){
+        const string check=Origin+"api/updates?repo=";
+        if(e.Request.Method=="GET" && e.Request.Uri.StartsWith(check,StringComparison.Ordinal)){
+            var wait=e.GetDeferral();
+            try{
+                var repo=e.Request.Uri.Substring(check.Length);
+                var permitted=e.Request.Headers.Contains("X-Watchkeeper-Check") &&
+                    e.Request.Headers.GetHeader("X-Watchkeeper-Check")=="1";
+                var data=permitted?await ReleaseFeed.Check(repo):"{\"error\":\"invalid\"}";
+                if(IsLoaded)e.Response=env.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(data)),200,"OK",
+                    "Content-Type: application/json; charset=utf-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff");
+            }catch(Exception){ /* A window can close during a check. */ }
+            finally{try{wait.Complete();}catch(Exception){}}
+            return;
+        }
+        byte[] body=null;string mime="application/octet-stream";
+        try{
+            var req=e.Request;
+            if(req.Method=="GET" && req.Uri.StartsWith(Origin,StringComparison.Ordinal)){
+                var key=req.Uri.Substring(Origin.Length);
+                if(key=="") key="index.html";
+                if(key=="api/update-info"){
+                    mime="application/json";body=Encoding.UTF8.GetBytes(ReleaseFeed.Info);
+                }else if(key=="api/live"){
+                    mime="application/json";body=Voyage.LiveJson();
+                }else if(key=="api/state"){
+                    mime="application/json";body=Encoding.UTF8.GetBytes(Voyage.State());
+                }else if(key.StartsWith("api/save?tag=",StringComparison.Ordinal)){
+                    body=Voyage.Save(key.Substring("api/save?tag=".Length));
+                }else if(types.ContainsKey(key)){
+                    mime=types[key];
+                    using(var asset=typeof(Watchkeeper).Assembly.GetManifestResourceStream(key))
+                    using(var mem=new MemoryStream()){asset.CopyTo(mem);body=mem.ToArray();}
+                }
+            }
+        }catch(Exception){body=null;}
+        string headers="Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Type: "+mime+
+            "\r\nContent-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'\r\n";
+        e.Response=env.CreateWebResourceResponse(new MemoryStream(body??new byte[0],false),body==null?404:200,body==null?"Unavailable":"OK",headers);
+    }
+    [STAThread] public static void Main(string[] args){
+        if(args.Length==1 && args[0]=="--update-info"){
+            using(var output=new StreamWriter(Console.OpenStandardOutput()))output.WriteLine(ReleaseFeed.Info);
+            return;
+        }
+        if(args.Length==1 && args[0]=="--state"){
+            using(var outStream=new StreamWriter(Console.OpenStandardOutput()))outStream.WriteLine(Voyage.State());
+            return;
+        }
+        // Both the game and the desktop shortcut use this entry point.
+        // A second manual launch raises the first window. Game launches
+        // leave an existing window alone so the game keeps keyboard focus.
+        bool first;
+        using(var show=new EventWaitHandle(false,EventResetMode.AutoReset,
+                    @"Local\Watchkeeper.Voyage.ShowMap.1",out first)){
+            if(!first){
+                if(!args.Contains("--game-start")) show.Set();
+                return;
+            }
+            var app=new Application();
+            var window=new Watchkeeper();
+            if(args.Contains("--game-start")) window.ContentRendered+=delegate{window.FollowSession();};
+            var wake=ThreadPool.RegisterWaitForSingleObject(show,delegate(object state,bool timedOut){
+                if(app.Dispatcher.HasShutdownStarted) return;
+                app.Dispatcher.BeginInvoke(new Action(delegate{
+                    if(!window.IsLoaded) return;
+                    if(window.WindowState==WindowState.Minimized) window.WindowState=WindowState.Normal;
+                    window.Activate();
+                }));
+            },null,Timeout.Infinite,false);
+            try {app.Run(window);} finally {wake.Unregister(null);}
+        }
+    }
+}
