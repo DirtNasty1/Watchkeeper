@@ -2,6 +2,55 @@
 
 An unofficial, open-source second-monitor companion for **The Last Caretaker** on Windows. Watchkeeper follows your position, vessel, quests and inventory while you play. It reads local data and keeps your notes, pins and travel history in the viewer profile.
 
+[Install on Windows](#install-the-windows-app) · [Set up live tracking](#add-live-tracking) · [Customize your dashboard](#dashboard-layouts)
+
+## Screenshots
+
+These views use saved game data. Select an image to see it at full size.
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**Sailing**
+
+Plot a course and check your heading, fuel and battery along the way.
+
+[![Course to Refuel Outpost Gamma, 3.4 km away, with diesel and battery gauges](https://github.com/user-attachments/assets/80b3dff7-65fc-404e-8813-6b56b0b7502f)](https://github.com/user-attachments/assets/80b3dff7-65fc-404e-8813-6b56b0b7502f)
+
+</td>
+<td width="50%" valign="top">
+
+**Explore**
+
+Check your backpack and quests, then follow the bearing back to your ship.
+
+[![Exploration map with a return bearing of 098°, nearby locations, backpack contents and quests](https://github.com/user-attachments/assets/445cfaff-6e24-4159-85e3-6f06d9be0d8c)](https://github.com/user-attachments/assets/445cfaff-6e24-4159-85e3-6f06d9be0d8c)
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**Storage**
+
+Search for an item to see how much you have and which boxes hold it.
+
+[![Storage search showing 2,003 copper across 10 locations and a Locate on ship button for each box](https://github.com/user-attachments/assets/8a6ec5c9-53da-4dab-ac95-2729efbb8eb6)](https://github.com/user-attachments/assets/8a6ec5c9-53da-4dab-ac95-2729efbb8eb6)
+
+</td>
+<td width="50%" valign="top">
+
+**Box locator**
+
+Select **Locate on ship** to see the box from above and from the side.
+
+[![The box holding 297 copper highlighted in orange on the starboard side near the stern](https://github.com/user-attachments/assets/e5c3d55c-45b6-4713-a3ec-ead8b8d1eb63)](https://github.com/user-attachments/assets/e5c3d55c-45b6-4713-a3ec-ead8b8d1eb63)
+
+</td>
+</tr>
+</table>
+
 ## Install the Windows app
 
 1. Under **Assets** on the [Windows beta release](https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.3), download **`Watchkeeper-Setup-0.1.0-beta.3.exe`**. This is the only Watchkeeper file you need.
