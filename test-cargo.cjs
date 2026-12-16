@@ -102,6 +102,7 @@ function checkStorageUI(){
     onLocate:(box,item)=>{located=box;locatedItem=item}});
   render(inventory);
   const $=s=>el.querySelector(s),detail=$('#cg-detail'),list=$('#cg-list'),query=$('#cargo-query'),count=$('#cg-count'),stamp=$('#cg-stamp');
+  assert.match($('#seg').textContent,/All boxes/);
   assert.match(stamp.textContent,/Live \+ saved/);
   list.children[1].onclick();
   assert.match(detail.textContent,/8 live \+ 7 saved/);assert.match(detail.textContent,/x 15/);
@@ -121,6 +122,10 @@ function checkStorageUI(){
   // A search may find a pile in the backpack, multiple ship boxes and a base.
   // Only the selected box's quantity belongs in the locator.
   const stock=structuredClone(inventory);
+  stock.boxes[0].estimatedAboard=true;
+  render(stock,'ship','A');
+  assert.match(detail.textContent,/Ship \(estimated\)/);
+  assert.match(list.textContent,/Est\. aboard/);
   stock.boxes[0].items.push(plate(2),motor(3));
   stock.boxes.push(
     {id:'D',name:'Cabin',aboard:true,shipLocal:{forward:0,starboard:-2},items:[plate(4)]},

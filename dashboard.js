@@ -5,6 +5,7 @@
  const number=Number.isFinite;
  const count=n=>Number.isSafeInteger(n)&&n>=0&&n<1e9;
  const boxKey=id=>typeof id==='string'?id.replace(/(_C)_(?=\d+$)/,'$1'):'';
+ const playerBox=id=>/^BP_Inventory_PlayerBox(?:_Large|_Small)?_C\d{1,20}$/.test(id);
  const title=id=>id.replace(/^DA_(?:(?:Material|Part|ItemLoot|Item|Consumable)_)?/,'')
   .replaceAll('_',' ').replace(/([a-z0-9])([A-Z])/g,'$1 $2').replace(/([A-Z])([A-Z][a-z])/g,'$1 $2').trim()||id;
  function contents(input){
@@ -27,32 +28,42 @@
   const maxWeight=weight!==null&&number(row?.maxWeight)&&row.maxWeight>0?row.maxWeight:null;
   return {live:true,usedSlots,maxSlots,weight,maxWeight};
  }
- function merge(saved,snapshot){
-  if(!snapshot)return saved;
+ function merge(saved,snapshot,savedBoat,pose){
+  const frame=root.Deck.inventoryFrame(snapshot,pose);
+  const classify=inventory=>root.Deck.classify(inventory,savedBoat,frame);
+  if(!snapshot)return classify(saved);
   const backpack=contents(snapshot.backpack);
   const pack=backpack?metrics(snapshot.pack,backpack):saved?.pack;
   const rows=new Map((saved?.boxes||[]).map(b=>[boxKey(b.id),b]));
   let any=false;
   if(Array.isArray(snapshot.boxes)&&snapshot.boxes.length<=2048)for(const row of snapshot.boxes){
    const id=boxKey(row?.id);
-   if(!/^BP_Inventory_PlayerBox(?:_Large)?_C\d{1,20}$/.test(id))continue;
+   if(!playerBox(id))continue;
    const old=rows.get(id);
    const items=contents(row.items);
    if(!items||old?.live)continue;
    const positioned=number(row.x)&&number(row.y)&&Math.abs(row.x)<20000&&Math.abs(row.y)<20000;
    const name=(typeof row.name==='string'&&row.name.replace(/[\x00-\x1f\x7f-\x9f<>\u202a-\u202e\u2066-\u2069]/g,'').trim().slice(0,110))||old?.name||
-    ((id.includes('_Large')?'Large box #':'Storage box #')+id.slice(-5));
-   rows.set(id,{id:old?.id||id,name,items,aboard:typeof row.aboard==='boolean'?row.aboard:old?.aboard??null,
+    ((id.includes('_Large')?'Large box #':id.includes('_Small')?'Small box #':'Storage box #')+id.match(/\d{1,5}$/)[0]);
+   // Before Beta 6, both a loose box and one attached to shore reported
+   // false. Only reconsider an older reading with independent save evidence.
+   const legacyLoose=snapshot.storageVersion==null&&row.aboard===false&&old?.loose===true&&!!frame;
+   const parent=boxKey(row.parentBox);
+   const loose=row.loose===true||legacyLoose;
+   const aboard=typeof row.aboard==='boolean'&&!legacyLoose?row.aboard:
+    loose||parent?null:old?.aboard??null;
+   rows.set(id,{id:old?.id||id,name,items,aboard,
+    ...(loose?{loose:true}:{}),...(playerBox(parent)?{parentBox:parent}:{}),
     x:positioned?row.x:old?.x,y:positioned?row.y:old?.y,z:positioned?row.z:old?.z,
-    ...(old?.aboard===true&&old.shipLocal&&row.aboard!==false?{shipLocal:old.shipLocal}:{}),
+    ...(aboard===true&&old?.shipLocal&&!parent?{shipLocal:old.shipLocal}:{}),
     livePosition:positioned,...metrics(row,items)});
    any=true;
   }
-  if(!any&&!backpack)return saved;
+  if(!any&&!backpack)return classify(saved);
   const names=new Map();
   for(const b of rows.values())names.set(b.name,(names.get(b.name)||0)+1);
   const boxes=[...rows.values()].map(b=>names.get(b.name)>1?{...b,name:b.name+' #'+b.id.slice(-5)}:b);
-  return {boxes,pack,backpack:backpack||saved?.backpack||null};
+  return classify({boxes,pack,backpack:backpack||saved?.backpack||null});
  }
  function capacity(row){
   if(number(row?.maxWeight)&&row.maxWeight>0&&number(row.weight)&&row.weight>=0){

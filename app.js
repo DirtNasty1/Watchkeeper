@@ -53,15 +53,17 @@ let locator=null,inventoryPose=null;
 let viewMode=get('dashboard','auto');
 function updateManifest(){
  const fresh=Dashboard.fresh(state?.inventory,live,Date.now());
- // Keep the prior object identity while quantities and locations are unchanged.
- const key=fresh?JSON.stringify([fresh.session,fresh.backpack,fresh.pack,fresh.boxes]):'';
  // Keep the closest available boat pose with the slow cargo sample.
  if(!fresh)inventoryPose=null;
  else if(fresh.at!==manifest?.at||fresh.session!==manifest?.session||!inventoryPose)inventoryPose=live;
  manifest=fresh;
+ // A barge can pull away from a stationary loose box between scans.
+ const frame=Deck.inventoryFrame(fresh,inventoryPose);
+ const key=fresh?JSON.stringify([fresh.session,fresh.backpack,fresh.pack,fresh.boxes,
+  fresh.storageVersion,frame?.boat,frame?.vessel?.yaw]):'';
  if(key===manifestKey&&lastInventory===data?.inventory)return false;
  manifestKey=key;lastInventory=data?.inventory;
- inventory=Dashboard.merge(lastInventory,fresh);
+ inventory=Dashboard.merge(lastInventory,fresh,data?.boat,inventoryPose);
  return true;
 }
 let navMode=get('navMode','auto'), pinned=new Set(get('pinned',[]));
@@ -197,7 +199,7 @@ function alertMenu(){
 function navMenu(){
  modal('Navigation',`<p class="gap0">Auto follows you on foot, at the helm or driving the Surface Runner.</p>
  <div class="seg gap">${[['auto','Auto'],['player','Player'],['boat','Boat'],['runner','8×8']].map(([k,t])=>`<button data-nav="${k}" class="${navMode===k?'on':''}">${t}</button>`).join('')}</div>
- <p class="gap">If Auto misses the truck, select 8×8 to estimate speed and course from live player movement. Switch back to Auto when you get out. Automatic detection needs the Beta 5 live tracking mod.</p>
+ <p class="gap">If Auto misses the truck, select 8×8 to estimate speed and course from live player movement. Switch back to Auto when you get out. Automatic detection needs the Beta 5 live tracking mod or later.</p>
  <label class="layer gap"><input type="checkbox" data-option="headingUp" ${options.headingUp?'checked':''}>Rotate chart with heading</label>
  <label class="layer"><input type="checkbox" data-option="record" ${options.record!==false?'checked':''}>Record local travel history</label>
  <label class="layer"><input type="checkbox" data-option="trail" ${options.trail?'checked':''}>Show trail on chart</label>
@@ -426,9 +428,9 @@ function shipPanel(){
  <button class="sectionlink" data-cargo="ship">Search ${icon('search')}</button></div>
  <div class="shipTabs" role="group" aria-label="Onboard storage"><button data-stow="items" aria-pressed="${shipPage==='items'}">Items ${sorted.length}</button>
  <button data-stow="boxes" aria-pressed="${shipPage==='boxes'}">Boxes ${ships.length}</button></div>
- <div class="stockScroll" id="shipRows">${!ships.length?'<p>No confirmed ship boxes.</p>':shipPage==='items'?tallyLine(sorted)||'<p>Boxes empty.</p>':
+ <div class="stockScroll" id="shipRows">${!ships.length?'<p>No boxes detected aboard.</p>':shipPage==='items'?tallyLine(sorted)||'<p>Boxes empty.</p>':
  ships.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(b=>`<div class="shipBoxRow"><button class="dashBox" data-cargo="ship" data-box="${esc(b.id)}"><div><strong>${esc(b.name)}</strong>
- <span class="sourceTag ${b.live?'mint':''}">${b.live?'Live':'Saved'}</span></div>${capacityLine(b)}</button><button class="shipLocate" data-locate-box="${esc(b.id)}" title="Locate on ship" aria-label="Locate ${esc(b.name)} on ship">${icon('focus')}Locate</button></div>`).join('')}</div></div>`;
+ <span class="sourceTag ${b.live?'mint':''}">${b.estimatedAboard?'<span title="Estimated from the box’s position on deck">Est. aboard · </span>':''}${b.live?'Live':'Saved'}</span></div>${capacityLine(b)}</button><button class="shipLocate" data-locate-box="${esc(b.id)}" title="Locate on ship" aria-label="Locate ${esc(b.name)} on ship">${icon('focus')}Locate</button></div>`).join('')}</div></div>`;
 }
 function exploration(){
  const p=player(),b=boat();

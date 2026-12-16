@@ -143,23 +143,46 @@ assert.equal(withActors(badSlots).inventory,null);
 function attached(subpath, length = subpath?.length, transform = val('AttachTransform',Buffer.alloc(40))) {
   const payload = subpath ? cat(int(1),str('/Game/Maps/Sample'),str('Sample'),
     int(length),Buffer.from(subpath)) : int(0);
+  return attachmentField(payload,transform);
+}
+function attachmentField(payload, transform = Buffer.alloc(0), type = 'SoftObjectProperty') {
   return cat(field('persistentId','UInt64Property',Buffer.alloc(8)),
-    str('AttachParent'),str('OptionalProperty'),int(1),str('SoftObjectProperty'),int(0),
+    str('AttachParent'),str('OptionalProperty'),int(1),str(type),int(0),
     int(payload.length),Buffer.from([0]),payload,transform);
 }
 const barge = actor('BP_Boat_Barge_C','23',[]);
 const onBoat = 'PersistentLevel.BP_Boat_Barge_C23.VehicleMesh';
 const ashore = 'PersistentLevel.WorldStaticActor.Box';
+// Eleven standard/large boxes plus 25 small ones previously appeared as 11.
+const smallType = 'BP_Inventory_PlayerBox_Small_C';
+const smallBox = suffix => actor(smallType,suffix,[component(1,itemMap([[wire,2]]),translated('Container'))]);
+const mixedShip = withActors(barge,
+  ...Array.from({length:36},(_,i)=>[attached(onBoat),i<11?
+    actor(i%2?boxType:'BP_Inventory_PlayerBox_C',String(100+i),[component(1,itemMap([]),translated('Container'))]):
+    smallBox('_'+i)]).flat(),
+  attached(ashore),smallBox('58'),attached(onBoat+'.Other'),smallBox('59'),
+  attached(onBoat),actor('BP_Inventory_Container_Small_C','60',[component(1,cargo,literal('Loot'))])).inventory;
+assert.equal(mixedShip.boxes.length,38);
+assert.equal(mixedShip.boxes.filter(b=>b.aboard===true).length,36);
+assert.equal(mixedShip.boxes.filter(b=>b.aboard===false).length,1);
+assert.equal(mixedShip.boxes.filter(b=>b.aboard===null).length,1);
+assert.equal(mixedShip.boxes.filter(b=>b.aboard&&b.items[0]?.count===2).length,25);
+assert.match(mixedShip.boxes[11].name,/^Small box #/);
 const classified = withActors(attached(onBoat),box,barge,attached(ashore),empty).inventory;
 assert.deepEqual(classified.boxes.map(b=>b.aboard),[true,false]);
 assert(!Object.hasOwn(classified.boxes[0],'shipLocal'));
 assert.equal(withActors(attached(onBoat),empty).inventory.boxes[0].aboard,null);
 assert.equal(withActors(barge,attached(onBoat),box,empty).inventory.boxes[1].aboard,null);
-for (const header of [attached(null),attached(onBoat,1),attached(onBoat.replace('23','234')),
-  attached(onBoat+'.Other'),attached('PersistentLevel.CustomParent.Box')]) {
+const looseRows = withActors(barge,attached(null),box,empty).inventory.boxes;
+assert.deepEqual(looseRows[0],{...storage.boxes[0],loose:true});
+assert.deepEqual(looseRows[1],storage.boxes[1]);
+for (const header of [attached(onBoat,1),attached(onBoat.replace('23','234')),
+  attached(onBoat+'.Other'),attached('PersistentLevel.CustomParent.Box'),
+  attachmentField(int(0),undefined,'ObjectProperty'),attachmentField(Buffer.alloc(3)),
+  attachmentField(int(1)),attachmentField(int(2)),attachmentField(Buffer.alloc(8)),
+  cat(attached(null),none),cat(attached(null),field('persistentId','UInt64Property',Buffer.alloc(8)))]) {
   const inventory = withActors(barge,header,box).inventory;
-  assert.equal(inventory.boxes[0].aboard,null);
-  assert.equal(inventory.boxes[0].usedSlots,3);
+  assert.deepEqual(inventory.boxes[0],storage.boxes[0]);
 }
 
 // The saved attachment translation is in centimetres along the ship axes.
@@ -175,6 +198,32 @@ function packedOffset(forward, starboard, up, present = 1, type = 'VoyagePackedT
 }
 const local = packedOffset(-225,-450,32.5);
 const parentWithOffset = (path, offset) => attached(path, path.length, offset);
+// Feed a decoded stack into the same storage and locator code as the viewer.
+require('./deck.js');
+require('./dashboard.js');
+const stackedSave=withActors(barge,
+  parentWithOffset('PersistentLevel.'+boxType+'_12345.Mesh',local),empty,
+  attached(null),box);
+const stackedInventory=Dashboard.merge(stackedSave.inventory,null,stackedSave.boat);
+assert.equal(stackedInventory.boxes.length,2);
+assert(stackedInventory.boxes.every(b=>b.aboard&&b.estimatedAboard));
+assert.equal(Deck.model(stackedInventory.boxes[0].id,stackedInventory,stackedSave).target.forward,0);
+assert.equal(stackedSave.inventory.boxes[0].aboard,null);
+for (const type of ['BP_Inventory_PlayerBox_C',smallType,boxType]) {
+  for (const suffix of ['76','_76']) {
+    const parent = 'PersistentLevel.' + type + suffix + '.Mesh_1';
+    const [child,other] = withActors(barge,parentWithOffset(parent,local),box,empty).inventory.boxes;
+    assert.deepEqual(child,{...storage.boxes[0],parentBox:type+'76'});
+    assert.deepEqual(other,storage.boxes[1]);
+  }
+}
+for (const path of ['OtherLevel.'+boxType+'9.Mesh','PersistentLevel.BP_Inventory_PlayerBox_Other_C2.Box',
+  'PersistentLevel.'+boxType+'9.Mesh.Other','PersistentLevel.'+boxType+'__9.Mesh',
+  'PersistentLevel.'+boxType+'9','PersistentLevel.'+boxType+'9.Mesh\0',
+  'PersistentLevel.'+boxType+'9'.repeat(21)+'.Mesh']) {
+  const row = withActors(barge,parentWithOffset(path,local),box).inventory.boxes[0];
+  assert.deepEqual(row,storage.boxes[0]);
+}
 const mounted = withActors(barge, parentWithOffset(onBoat,local), box,
   parentWithOffset(onBoat,packedOffset(1300,210,-300)), empty).inventory.boxes;
 assert.deepEqual(mounted.map(b => b.shipLocal), [

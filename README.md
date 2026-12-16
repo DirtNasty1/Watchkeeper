@@ -53,7 +53,7 @@ Select **Locate on ship** to see the box from above and from the side.
 
 ## Install the Windows app
 
-1. Under **Assets** on the [Windows beta release](https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.5), download **`Watchkeeper-Setup-0.1.0-beta.5.exe`**. This is the only Watchkeeper file you need.
+1. Under **Assets** on the [Windows beta release](https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.6), download **`Watchkeeper-Setup-0.1.0-beta.6.exe`**. This is the only Watchkeeper file you need.
 2. Close The Last Caretaker and Watchkeeper. Run Setup. Leave the two game options off to use the map and dashboard from saves, or [enable live tracking](#add-live-tracking).
 3. Click **Install**, then **Launch Watchkeeper**. Choose **Launch Game** at the top right to start The Last Caretaker through Steam. Load your world, click the status button and check **Save source**.
 
@@ -76,13 +76,15 @@ Back up any existing saves before using mods. You can run Setup again later to a
 3. Setup keeps an existing compatible UE4SS installation. If the loader is missing, check **Install UE4SS 4.0.0 with Watchkeeper** to install the included copy in your game folder. No separate download is needed. **Continue without UE4SS** turns both game features off and leaves save tracking available.
 4. Click **Install** or **Apply changes**. Load your world and open **Game connection** using the top-right status button. For live tracking, look for **Connected**, then check each reading's **Live** or **Saved** label. Distant containers can still show saved counts.
 
+**Upgrading to Beta 6?** The in-app updater only updates the viewer. For live tracking of small, loose and stacked boxes, close the game and Watchkeeper, then run Beta 6 Setup with **Live tracking** checked. Choose **Apply changes** to update both the app and the mod.
+
 Game updates can affect mod compatibility. If your loader is incompatible, you can keep using Watchkeeper with saves alone.
 
 ### Drive the Surface Runner (8×8)
 
 With **Auto** selected in the map's navigation menu, the marker changes to a rotating truck and speed switches to km/h when Watchkeeper detects you driving the 8×8. Get out to return to the player marker. At the helm the boat marker shows your heading and speed is in knots.
 
-Automatic detection uses the Beta 5 live tracking mod. The in-app updater only updates the viewer. Close Watchkeeper and the game and run Beta 5 Setup with **Live tracking** checked to update the mod. With an older mod, open the **Player** or **Boat** menu on the map and choose **8×8** to estimate speed and direction from live player movement. Select **Auto** when you get out.
+Automatic detection requires the Beta 5 live tracking mod or later. With an older mod, open the **Player** or **Boat** menu on the map and choose **8×8** to estimate speed and direction from live player movement. Select **Auto** when you get out.
 
 ## Uninstall
 
@@ -122,6 +124,8 @@ In Chart, choose **Sailing**, **Aboard** or **Explore** and click **Edit layout*
 
 Explore gives the chart about 38% of a wide window. Your pack and objectives sit beside nearby locations and the return route. Smaller windows stack the sections.
 
+In **Storage**, the **All boxes** total includes every box under **Ship**. If you see 11 under **Ship** and 29 under **All boxes**, Watchkeeper has located 11 of your 29 boxes aboard. Ship storage recognizes small boxes and stacks. Watchkeeper uses a loose box's position relative to the deck to estimate whether it's aboard.
+
 Choose **Storage → All items**, search for an item and select **Locate on ship** beside the box you want. The gold marker shows that box from above and from the side. You can also use **Aboard → Boxes → Locate**. The diagram is a schematic. Height cues help distinguish nearby boxes. Check the position label separately from the item count. A moving ship can use the last saved attachment while item counts continue to refresh. Shore storage still uses the world chart.
 
 ## Try the local viewer
@@ -158,7 +162,7 @@ For the Windows installer and release tests, follow [Build a local candidate](RE
 npm.cmd test
 ```
 
-The suite generates its own fixtures and uses a temporary profile. It covers map rotation, dashboards, cargo transfers, the local server and both save parsers. With Lua 5.3 or 5.4, run `lua test-runner-vehicle.lua` separately to exercise the live tracking script against simulated 8×8 readings. For the optional read-only comparison against your own saves, run `npm.cmd run test:saves` after building. Never attach saves, profiles or tracking files to a public report. Include the game build, loader version, viewer type, expected result and steps to reproduce instead.
+The suite generates its own fixtures and uses a temporary profile. It covers map rotation, dashboards, cargo transfers, the local server and both save parsers. With Lua 5.3 or 5.4, run `lua test-runner-vehicle.lua` and `lua test-ship-storage.lua` separately to check simulated 8×8 and ship storage readings. For the optional read-only comparison against your own saves, run `npm.cmd run test:saves` after building. Never attach saves, profiles or tracking files to a public report. Include the game build, loader version, viewer type, expected result and steps to reproduce instead.
 
 ## Make a source archive
 

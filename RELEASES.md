@@ -41,7 +41,8 @@ If the job fails, inspect its logs and any partial draft. Stop on a mismatch. Ne
 - Open Watchkeeper manually with the game closed and no mods installed. Check that **Launch Game** appears at the top right, starts The Last Caretaker through Steam and disappears while the game runs. Quit the game and confirm Watchkeeper stays open and the button returns. If Steam fails to start the game, check that you can retry after 45 seconds.
 - Run Setup again to test changing options. On a test PC with a compatible game, verify Steam detection, an existing loader, opting in to the bundled loader on a fresh installation, declining the loader, live readings and automatic launch. On an account without saves, start a new game and check live position before saving, then confirm detection of the first save. Check uninstall from Windows **Installed apps** and verify that saves, preferences and the shared loader remain. Reinstall and check the saved layout and pins.
 
-- With a tester who has the Surface Runner, run Beta 5 Setup with **Live tracking** checked. In **Auto**, walk past the 8×8, get in, accelerate, turn, reverse, stop and get out. Check the marker switches only when driving, turns with the truck even in reverse, shows speed in km/h and returns to the player on exit. Compare with the game and check the boat still shows knots. On an older live mod, test **8×8** manually and switch back to **Auto**.
+- Test a small box, a loose box and a stack on deck alongside a box on the dock. Compare **Aboard** and **Storage** > **Ship** with **All boxes**. Check that the shore box stays off the ship and the totals count each box once. Move a loose box ashore and confirm the count changes with live tracking, then save and repeat the check with live tracking disabled.
+- With a tester who has the Surface Runner, run the current Setup with **Live tracking** checked. In **Auto**, walk past the 8×8, get in, accelerate, turn, reverse, stop and get out. Check the marker switches only when driving, turns with the truck even in reverse, shows speed in km/h and returns to the player on exit. Compare with the game and check the boat still shows knots. On an older live mod, test **8×8** manually and switch back to **Auto**.
 
 ## Publish and test before sharing
 
@@ -61,18 +62,20 @@ In-app installation requires a Windows build configured for `DirtNasty1/Watchkee
 ```text
 **Install Watchkeeper for The Last Caretaker (Windows)**
 
-1. [Download Watchkeeper Setup for Windows](https://github.com/DirtNasty1/Watchkeeper/releases/download/v0.1.0-beta.5/Watchkeeper-Setup-0.1.0-beta.5.exe).
+1. [Download Watchkeeper Setup for Windows](https://github.com/DirtNasty1/Watchkeeper/releases/download/v0.1.0-beta.6/Watchkeeper-Setup-0.1.0-beta.6.exe).
 2. Close the game and Watchkeeper. Run the downloaded file and click **Install**. The default setup tracks your saves without mods.
-3. Click **Launch Watchkeeper**, then **Launch Game** at the top right to start The Last Caretaker through Steam. Start a new game or load your world. Watchkeeper picks up your first manual save or autosave.
+3. Click **Launch Watchkeeper**, then **Launch Game**. Start or load a world. Watchkeeper detects your first save or autosave.
 
 **Want live tracking or automatic launch?**
-Back up any existing saves. In Setup, choose **Live tracking**, **Open Watchkeeper with the game**, or both. You can do this during installation or run Setup again later with the game and Watchkeeper closed.
+Back up your saves. In Setup, choose **Live tracking**, **Open Watchkeeper with the game**, or both. You can run Setup again later.
 
 Setup looks for your game in Steam and keeps a compatible UE4SS installation. If prompted, select **Install UE4SS 4.0.0 with Watchkeeper**. It’s included. **Continue without UE4SS** turns both options off and keeps save tracking.
 
 Click **Install** or **Apply changes**. Load your world and click the status in the top right of Watchkeeper. **Connected** under **Live tracking** confirms the link.
 
-**Updates**  Beta 5 checks at startup and every 30 minutes. Patch notes open once per new version. Choose **Later** to keep playing. When you're ready, close the game and reopen Watchkeeper from Start if needed. Click **Update available** at the bottom, choose **Download & Install Update** and confirm. Still on Beta 4? Click **Check for updates** or **Update available** at the bottom to get Beta 5.
+**Upgrading to Beta 6?** For live tracking of small, loose and stacked boxes, close the game and Watchkeeper. Run Setup with **Live tracking** checked and click **Apply changes** to update the app and mod.
+
+**Updates**  Watchkeeper checks at startup and every 30 minutes. To update just the app, close the game and reopen Watchkeeper if needed. Click **Update available**, choose **Download & Install Update** and confirm.
 
 **Uninstall**  Close the game and Watchkeeper. Find Watchkeeper in Windows **Installed apps** and choose **Uninstall**. Your saves, settings and the shared UE4SS loader stay on your PC.
 

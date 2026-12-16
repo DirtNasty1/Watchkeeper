@@ -2,8 +2,8 @@ WATCHKEEPER  |  The Last Caretaker
 Windows companion, beta
 
 INSTALL
-1. Download Watchkeeper-Setup-0.1.0-beta.5.exe under Assets.
-   https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.5
+1. Download Watchkeeper-Setup-0.1.0-beta.6.exe under Assets.
+   https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.6
 2. Close The Last Caretaker and Watchkeeper, then run Setup. The default installation reads your saves without any mods. For live tracking or automatic launch, see the optional steps below.
 3. Choose Install, then Launch Watchkeeper. Click Launch Game to start The Last Caretaker through Steam. Start a new game or load a world and check Save source using the top-right status button.
 
@@ -46,6 +46,8 @@ Back up any existing saves. Close the game and Watchkeeper and run Setup.
 2. Setup reuses an existing compatible UE4SS loader. If missing, select Install UE4SS 4.0.0 with Watchkeeper. Setup includes the loader and installs it in the game folder only with your permission. Continue without UE4SS switches off both game features and keeps save tracking.
 3. Click Install or Apply changes. Start the game and load your world. Click the top-right status button in Watchkeeper. Connected under Live tracking confirms position. Check each reading for Live or Saved.
 
+Upgrading to Beta 6? The in-app updater only updates the viewer. For live tracking of small, loose and stacked boxes, close the game and Watchkeeper, then run Beta 6 Setup with Live tracking checked. Choose Apply changes to update both the app and the mod.
+
 If Game connection reports a loader error, check that UE4SS supports your game build. You can use Watchkeeper without mods while you troubleshoot.
 
 The bridge can send up to ten position and heading readings per second while moving. Resource, quest and inventory checks run about every two seconds when available. The bridge writes watchkeeper.json and watchkeeper-inventory.json under %LOCALAPPDATA%\Voyage\Saved. The viewer ignores stale readings and inventory from a different play session.
@@ -68,16 +70,18 @@ Save layout keeps your changes. Cancel keeps your earlier layout. Undo reverses 
 CHART CONTROLS
 Drag to pan, scroll to zoom, F to follow your player, / to search, Esc to return. Search by name or enter X, Y. Right-click to drop a custom pin. The region selector switches between Open Sea and Frozen Sea. The map layers button controls markers, trail, names and the explored area. Two nearby markers may overlap at low zoom. Search or zoom in to select either. The cyan shading represents explored water. Contours are softened edges of those saved cells. Open the navigation menu on the map to choose Auto, Player, Boat or 8×8. Auto switches at the helm when driving status is available. Otherwise it estimates from movement. Heading follows the bow in boat mode when available. Course means direction of travel is being used. Enable Rotate chart with heading to keep your direction up. Travel history is stored locally for up to 12,000 sampled points. Use the same menu to stop recording or Logbook to review or clear it.
 
-With the Beta 5 live tracking mod, Auto uses a rotating truck icon and shows speed in km/h while you drive the Surface Runner (8×8). The in-app updater keeps your current mod. For automatic detection, close the game and Watchkeeper and run Beta 5 Setup with Live tracking checked. With an older live mod, select 8×8 for an estimate based on player movement. The marker follows your direction of travel, including when reversing. Choose Auto again when you get out.
+With the Beta 5 live tracking mod or later, Auto uses a rotating truck icon and shows speed in km/h while you drive the Surface Runner (8×8). With an older live mod, select 8×8 for an estimate based on player movement. The marker follows your direction of travel, including when reversing. Choose Auto again when you get out.
 
 Choose a location or a quest and select Set course. The route is a straight line in Watchkeeper. Coordinates are approximate, with east +X and south +Y. 1 unit = 100 m. Use the in-game gate to cross between regions. Boat speed is in knots. ETA assumes a steady speed. Grid includes connected modules, Boat uses the total reported by the vessel and Main covers only the original tank or battery. Saved shows the selected save's value. Choose Alerts to change warning levels and enable sounds for live readings. Find fuel points to the nearest refuel outpost. Its remaining stock is unknown.
 
 STORAGE
-Search All items for combined quantities by location. Ship lists boxes attached to the vessel. Boxes includes all known containers. Backpack shows what you carry. Select a box name for its contents. Use Show on chart for a shore box or to see the general area on the world chart.
+Search All items for combined quantities by location. Backpack shows what you carry. Select a box name for its contents. Use Show on chart for a shore box or to see the general area on the world chart.
 
-Choose Locate on ship beside a box in All items, Ship or Boxes. The selected box is gold. Face the bow to read the plan with port on the left and starboard on the right. Distances use the ship's reference point. The side view shows the bow on the right. A nearby player marker in mint shows your last known position. Heights are approximate. Check the upper or lower cue for boxes close together. Back to storage keeps your search.
+The All boxes total includes every box under Ship. If you see 11 under Ship and 29 under All boxes, Watchkeeper has located 11 of your 29 boxes aboard. Ship storage recognizes small boxes and stacks. Watchkeeper uses a loose box's position relative to the deck to estimate whether it's aboard.
 
-Live match means the latest readings agree with the saved attachment. Live estimate uses a recent reading while the ship is nearly stationary. Saved position uses the box's attachment to the ship. Saved estimate uses its world position with the boat in the same save. During travel the diagram may use saved positions even when counts update live. If you moved a box, stop the ship for a fresh reading or save again.
+Choose Locate on ship beside a box in All items, Ship or All boxes. The selected box is gold. Face the bow to read the plan with port on the left and starboard on the right. Distances use the ship's reference point. The side view shows the bow on the right. A nearby player marker in mint shows your last known position. Heights are approximate. Check the upper or lower cue for boxes close together. Back to storage keeps your search.
+
+Live match means the latest readings agree with the saved attachment. Live estimate uses recent box and ship positions. Saved position uses the box's attachment to the ship. Saved estimate uses its world position with the boat in the same save. During travel the diagram may use saved positions even when counts update live. If you moved a box, stop the ship for a fresh reading or save again.
 
 Live indicates a current reading for that box or backpack. Saved uses the selected save when the mod cannot read a container, including distant or unloaded boxes. Live + saved totals may combine different times, especially after item transfers. Check the source breakdown. A saved box position can be out of date even with live contents. Capacity bars need a known slot or weight limit. Otherwise look for occupied slots or Capacity unknown.
 

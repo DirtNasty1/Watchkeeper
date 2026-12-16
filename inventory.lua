@@ -298,25 +298,78 @@ do
         end
         if validObject(base) then return attached(base,boat) end
     end
+    -- Discovery and saved IDs must accept the same player-built box sizes.
+    local boxClasses = {"BP_Inventory_PlayerBox_C","BP_Inventory_PlayerBox_Large_C","BP_Inventory_PlayerBox_Small_C"}
     local function isBox(id)
-        return id and (id:match("^BP_Inventory_PlayerBox_C_?%d+$") or id:match("^BP_Inventory_PlayerBox_Large_C_?%d+$"))
+        if type(id) ~= "string" then return end
+        local class, suffix = id:match("^(.-_C)_?(%d+)$")
+        if not suffix or #suffix > 20 then return end
+        for _, name in ipairs(boxClasses) do
+            if class == name then return class .. suffix end
+        end
+    end
+    local function boxId(actor)
+        local saved = try(stringValue, get(actor, describe(actor), "GetActorSaveName"))
+        return isBox(saved) or isBox(fname(actor))
+    end
+    -- A loose bottom box can support a whole stack. Only report a link once
+    -- the walk resolves, so a cycle or a failed read never implies a free box.
+    local function boxAttachment(actor, boat, row)
+        local target = validObject(boat) and boat:GetFullName()
+        local visited = {[actor:GetFullName()]=true}
+        local parentId, onlyBoxes = nil, true
+        for depth = 1, 16 do
+            local parent = actor:GetAttachParentActor()
+            -- UE4SS can represent a null object as an invalid wrapper.
+            if parent == nil or parent:IsValid() == false then
+                row.parentBox = parentId
+                if depth == 1 then row.loose = true
+                elseif target and not onlyBoxes then row.aboard = false end
+                return
+            end
+            local name = parent:GetFullName()
+            if name == target then
+                row.aboard, row.parentBox = true, parentId
+                return
+            end
+            if visited[name] then return end
+            visited[name] = true
+            if onlyBoxes then
+                onlyBoxes = isBox(try(fname, parent)) ~= nil
+                if depth == 1 and onlyBoxes then parentId = boxId(parent) end
+            end
+            actor = parent
+        end
+    end
+    local function finite(n) return type(n) == "number" and math.abs(n) < math.huge end
+    local function locate(actor, row)
+        local p = actor:K2_GetActorLocation()
+        local x, y, z = p.X, p.Y, p.Z
+        if not (finite(x) and finite(y) and finite(z)) then return end
+        row.x, row.y, row.z = x / 10000, y / 10000, z / 100
+        return row
+    end
+    -- Keep a moving barge and its cargo in the same game-thread sample.
+    local function boatFrame(boat)
+        if not validObject(boat) then return end
+        local yaw = boat:K2_GetActorRotation().Yaw
+        if finite(yaw) then return locate(boat, {yaw=yaw}) end
     end
     local function readBox(actor, boat, budget)
-        local saved = try(stringValue, get(actor, describe(actor), "GetActorSaveName"))
-        local id = isBox(saved) or isBox(fname(actor))
+        local id = boxId(actor)
         if not id then return end
         local result = contents(actor, false, budget)
         if not result then return end
-        local p = actor:K2_GetActorLocation()
-        result.id, result.aboard = id, try(attached, actor, boat)
-        result.x, result.y, result.z = p.X / 10000, p.Y / 10000, p.Z / 100
+        result.id = id
+        pcall(boxAttachment, actor, boat, result)
+        pcall(locate, actor, result)
         return result
     end
     local lastWorld, nextScan, names = nil, 0, {}
     local function discover(worldName, now)
         nextScan, lastWorld, names = now + 12, worldName, {}
         local added = {}
-        for _,class in ipairs({"BP_Inventory_PlayerBox_C","BP_Inventory_PlayerBox_Large_C"}) do
+        for _,class in ipairs(boxClasses) do
             local found = try(FindAllOf, class) or {}
             for i = 1, math.min(256, #found) do
                 local actor = found[i]
@@ -361,6 +414,10 @@ do
             snapshot.boxes = boxes
             once("boxes", "Container reader active.")
         elseif #names > 0 then once("empty","Loaded boxes found, no confirmed item maps yet.") end
-        if next(snapshot) then return snapshot end
+        if next(snapshot) then
+            snapshot.storageVersion = 2
+            snapshot.boat = try(boatFrame, boat)
+            return snapshot
+        end
     end
 end

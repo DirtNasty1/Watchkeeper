@@ -256,6 +256,49 @@ async function checkDashboard(){
   click({stow:'boxes'});
   assert.ok(html('#rail').includes('data-box="'+id+'"'));
   assert.match(html('#rail'),/data-locate-box=/);
+  const boxes=state.inventory.boxes;
+  for(let i=1;i<36;i++){
+    const size=i<6?'':i<11?'_Large':'_Small';
+    boxes.push({id:'BP_Inventory_PlayerBox'+size+'_C_'+(45000+i),aboard:true,items:[]});
+  }
+  boxes.push({id:'BP_Inventory_PlayerBox_Small_C_99999',aboard:false,items:stock});
+  clock+=2000;
+  state.inventory.at=clock/1000;
+  state.live=tick({driving:false,session,speed:.03});
+  await periodic();
+  assert.match(html('#rail'),/Boxes 36</);
+  assert.equal((html('#rail').match(/data-locate-box=/g)||[]).length,36);
+  assert.doesNotMatch(html('#rail'),/99999/);
+  // Eleven fixed boxes and six loose stacks of three, with no duplicate
+  // rows or quantities. The boat can move while the box rows stay identical.
+  const mixed=boxes.slice(0,11);
+  for(let i=0;i<6;i++){
+    const base='BP_Inventory_PlayerBox_Large_C'+(100+i);
+    const p={x:30.02+i*.015,y:4.98};
+    mixed.push({id:base,...p,z:0,loose:true,items:stock},
+      {id:'BP_Inventory_PlayerBox_C'+(200+i),...p,z:1,parentBox:base,items:[]},
+      {id:'BP_Inventory_PlayerBox_Small_C'+(300+i),...p,z:2,loose:true,items:stock});
+  }
+  const sample=async x=>{
+    clock+=2000;
+    state.inventory={...state.inventory,at:clock/1000,storageVersion:2,boxes:mixed,boat:{x,y:5,z:3,yaw:0}};
+    state.live=tick({driving:false,session,speed:5,dx:x-30});
+    await periodic();
+  };
+  await sample(30);
+  assert.match(html('#rail'),/Boxes 29</);
+  assert.equal((html('#rail').match(/Est\. aboard/g)||[]).length,18);
+  click({stow:'items'});
+  assert.match(html('#rail'),/Polymer<\/span><b>65</);
+  click({stow:'boxes'});
+  click({locateBox:mixed[12].id});
+  assert.match(html('#deckBody'),/Live estimate/);
+  assert.match(html('#deckBody'),/Upper box|Lower box/);
+  click({deck:'close'});
+  await sample(31);
+  assert.match(html('#rail'),/Boxes 11</);
+  assert.doesNotMatch(html('#rail'),/Est\. aboard/);
+  await update(false,true,[],stock);
   click({locateBox:id});
   assert.ok($('#locator').open);
   assert.match(html('#deckBody'),/Port · left/);

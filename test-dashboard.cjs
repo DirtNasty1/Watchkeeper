@@ -2,6 +2,7 @@
 // Synthetic bridge and save snapshots. No game, server, or save files needed.
 const assert=require('node:assert/strict');
 const test=require('node:test');
+require('./deck.js');
 require('./dashboard.js');
 const {merge,capacity,fresh,mode,nearDeck}=globalThis.Dashboard;
 const now=1800000000000;
@@ -76,6 +77,23 @@ test('Live actor spelling variants preserve saved routing IDs, names, and attach
  assert.notEqual(moved.boxes[0].name,moved.boxes[1].name);
 });
 
+test('A small box keeps its saved identity when live, even with the same number as a standard box',()=>{
+ const id='BP_Inventory_PlayerBox_Small_C_78231';
+ const input={boxes:[...saved.boxes,{id,name:'Cables',aboard:true,items:[wire(3)]}]};
+ const result=merge(input,{boxes:[
+  {id:'BP_Inventory_PlayerBox_Small_C78231',items:[wire(7)]},
+  {id,items:[wire(7)]},
+  {id:'BP_Inventory_PlayerBox_Small_C123',aboard:true,items:[]},
+  {id:'BP_Inventory_Container_Small_C124',aboard:true,items:[]}
+ ]});
+ assert.equal(result.boxes.length,4);
+ assert.equal(getBox(result,id).name,'Cables');
+ assert.equal(getBox(result,id).items[0].count,7);
+ assert.equal(getBox(result,id).aboard,true);
+ assert.equal(getBox(result,'BP_Inventory_PlayerBox_Small_C123').name,'Small box #123');
+ assert.equal(getBox(result,ship).name,'Parts');
+});
+
 test('An unloaded box is different from an empty one, and duplicate actors never inflate totals',()=>{
  assert.deepEqual(merge(saved,{boxes:[]}),saved);
  const merged=merge(saved,{boxes:[
@@ -89,6 +107,72 @@ test('An unloaded box is different from an empty one, and duplicate actors never
  const added=getBox(merged,'BP_Inventory_PlayerBox_Large_C1900');
  assert.equal(added.aboard,null);assert.equal(added.livePosition,false);
  assert.equal(added.name,'A');
+});
+
+test('A rotated barge picks up loose boxes and supported tiers, excluding the dock and unknown attachments',()=>{
+ const boat={...point(30,5,3),yaw:90};
+ const rows=[
+  // Local forward, starboard, up in metres.
+  [14,5.7,-3],[-.61,-5,-2.28],[14,5.7,-1],[14,5.7,1],[14,5.7,3],[14,5.7,5],
+  [0,6.5,-2],[16,0,-2],[2,0,-5],[1,0,6],[2,2,-2],[2,2,-2],[2,2,null]
+ ].map(([f,s,h],i)=>({id:ship+i,items:[],x:30-s/100,y:5+f/100,z:h==null?null:3+h,aboard:null,loose:true}));
+ rows[10].aboard=false;
+ delete rows[11].loose;
+ const source={boxes:rows.reverse()},copy=structuredClone(source);
+ const result=merge(source,null,boat);
+ assert.equal(result.boxes.filter(b=>b.aboard).length,6);
+ for(let i=0;i<6;i++)assert.equal(getBox(result,ship+i).estimatedAboard,true);
+ assert.equal(getBox(result,ship+10).aboard,false);
+ assert.deepEqual(source,copy);
+ for(const frame of [null,{...boat,yaw:null},{...boat,z:NaN},{...boat,x:Infinity}]){
+  assert.equal(merge(source,null,frame).boxes.some(b=>b.aboard),false);
+ }
+});
+
+test('A stack follows its own base regardless of order, while invalid or detached links cannot establish a ship',()=>{
+ const boat={...point(0),yaw:0};
+ const box=(i,parent,extra={})=>({id:ship+i,items:[],...point(.01,0,-2),aboard:null,
+  ...(parent!=null?{parentBox:(ship+parent).replace('_C','_C_')}:{}),...extra});
+ const source={boxes:[
+  box(2,1),box(1,0),box(0,null,{aboard:true}),box(3,4),box(4,null,{aboard:false}),
+  box(5,6),box(6,5),box(7,7),box(8,88),box(9,0,{x:1}),
+  box(10,11),box(11,null,{loose:true}),box(12,0,{aboard:false})
+ ]};
+ const result=merge(source,null,boat);
+ assert.deepEqual(result.boxes.filter(b=>b.aboard).map(b=>b.id),[2,1,0,10,11].map(i=>ship+i));
+ assert.equal(getBox(result,ship+3).aboard,false);
+ assert.equal(getBox(result,ship+2).estimatedAboard,undefined);
+ assert.equal(getBox(result,ship+10).estimatedAboard,true);
+ const partial={storageVersion:2,boat,boxes:[box(1,0)]};
+ assert.equal(getBox(merge(source,partial,boat),ship+1).aboard,null,'A live stack needs a live base');
+});
+
+test('A moved box cannot inherit a saved mounting point or mix boat and box readings from different times',()=>{
+ const boat={...point(5,4,3),yaw:0},old={...saved.boxes[0],shipLocal:{forward:1,starboard:0,up:-2}};
+ const source={boxes:[old]};
+ const scan={storageVersion:2,boat,boxes:[{id:ship,items:[wire()],loose:true,...point(5.03,4,1)}]};
+ const read=(s,pose)=>getBox(merge(source,s,boat,pose),ship);
+ const match=read(scan);
+ assert.equal(match.estimatedAboard,true);
+ assert.equal(match.shipLocal,undefined);
+ assert.ok(Math.abs(match.deckOffset.forward-3)<1e-7);
+ assert.equal(read({...scan,boat:{...boat,x:7}}).aboard,null);
+ assert.equal(read({...scan,boat:null},live()).aboard,null);
+ assert.equal(read({...scan,boxes:[{id:ship,loose:true,items:[]}]}).aboard,null);
+ assert.equal(read({...scan,boxes:[{...scan.boxes[0],aboard:false}]}).aboard,false);
+ assert.equal(merge(source,null,boat).boxes[0],old);
+});
+
+test('Older mod needs explicit saved loose evidence, a matching session and a nearly stationary boat',()=>{
+ const boat={...point(0),yaw:0},pose=live();
+ const source={boxes:[{...saved.boxes[0],aboard:null,loose:true},saved.boxes[1]]};
+ const scan={at:now/1000,session:pose.session,boxes:[ship,shore].map(id=>({id,items:[],aboard:false,...point(.03,0,-2)}))};
+ const result=merge(source,scan,boat,pose);
+ assert.equal(getBox(result,ship).estimatedAboard,true);
+ assert.equal(getBox(result,shore).aboard,false);
+ for(const p of [null,{...pose,session:'other'},{...pose,at:now+2300},{...pose,vessel:{yaw:0,speed:5}}])
+  assert.equal(getBox(merge(source,scan,boat,p),ship).aboard,false);
+ assert.equal(getBox(merge(source,{...scan,boat,storageVersion:2},boat,pose),ship).aboard,false);
 });
 
 test('Reject malformed containers as a unit while allowing unaffected live sources',()=>{

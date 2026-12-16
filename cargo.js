@@ -8,7 +8,7 @@
     .toLowerCase().replace(/aluminium/g,'aluminum').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
   const ordered = (a,b) => alpha.compare(a.name,b.name);
   const countText = (n,label) => numbers.format(n)+' '+label+(n===1?'':label==='box'?'es':'s');
-  const aboard = box => box.aboard===true?'Ship':box.aboard===false?'Off ship':'';
+  const aboard = box => box.aboard===true?(box.estimatedAboard?'Ship (estimated)':'Ship'):box.aboard===false?'Off ship':'';
   function origin(locations){
     if(!locations.length) return '';
     const n = locations.filter(p=>p?.live===true).length;
@@ -109,7 +109,7 @@
     if(shipPosition(p))return livePosition(p)?'Live ship position':'Saved ship position';
     return 'Location unknown';
   }
-  const kinds = {items:'All items',ship:'Ship',boxes:'Boxes',carried:'Backpack'};
+  const kinds = {items:'All items',ship:'Ship',boxes:'All boxes',carried:'Backpack'};
   const boxesView = () => mode==='boxes'||mode==='ship';
   function sourceTag(text){
     return node('span','cg-origin '+(text==='Live'?'cg-live':text==='Saved'?'cg-saved':'cg-mixed'),text);
@@ -242,7 +242,7 @@
         model[mode]==null?'Backpack data is unavailable.':
         dom.query.value.trim()?'No matches. Try a shorter name or switch views.':
         mode==='carried'?(model.pack.live?'Your backpack is empty.':'Your backpack was empty at the last save.'):
-        mode==='ship'?'No boxes confirmed aboard your ship.':
+        mode==='ship'?'No boxes detected aboard your ship.':
         boxMode?'No storage boxes found.':'No items found.';
       const blank=node('p','cg-blank',reason);
       blank.setAttribute('role','status');
@@ -258,7 +258,7 @@
       b.setAttribute('role','option');b.setAttribute('aria-selected','false');
       const item=node('span','cg-title',r.name);
       if(boxMode){
-        const loc=mode==='ship'?'':aboard(r.box);
+        const loc=mode==='ship'?(r.box.estimatedAboard?'Est. aboard':''):aboard(r.box);
         const types=r.items.length?countText(r.items.length,'item type'):'Empty';
         item.append(node('small','',[loc,types,r.live?'Live':'Saved'].filter(Boolean).join(' · ')));
       }else if(mode==='items'&&r.sources.some(s=>s.live)&&r.sources.some(s=>!s.live)){

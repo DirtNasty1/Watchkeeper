@@ -23,8 +23,78 @@
   return {...p,yaw:finite(frame.player.yaw)?frame.player.yaw-heading(frame):null};
  }
  const gap=(a,b)=>Math.hypot(a.forward-b.forward,a.starboard-b.starboard);
+ // A Beta 6 scan captures the barge and the cargo on the same game tick.
+ // Older scans only have a safe reference if the barge was nearly still.
+ function inventoryFrame(manifest,pose){
+  if(manifest?.storageVersion===2)return manifest.boat?{boat:manifest.boat}:null;
+  const speed=pose?.vessel?.speed;
+  return pose&&manifest?.session&&pose.session===manifest.session&&
+   Math.abs(pose.at-manifest.at*1000)<1800&&
+   (finite(speed)?Math.abs(speed)<.25:pose.vessel?.driving===false)?pose:null;
+ }
+ // Loose cargo has no attachment in the save. Estimate membership only for
+ // those boxes, in metres relative to the barge, with no player proximity
+ // or dashboard hysteresis. Known ship and shore attachments take priority.
+ function classify(inventory,savedBoat,liveFrame){
+  const boxes=inventory?.boxes;
+  if(!boxes?.some(b=>b.loose||b.parentBox))return inventory;
+  const children=new Map(),points=new Map(),resolved=new Map(),queue=[],upper=[];
+  function accept(box,estimated){
+   const point=points.get(box);
+   resolved.set(box,{...box,aboard:true,...(estimated?{estimatedAboard:true}:{}),
+    ...(valid(point)?{deckOffset:point}:{})});
+   queue.push(box);
+  }
+  for(const box of boxes){
+   const p=box.live?(box.livePosition?local(box,liveFrame):null):local(box,{boat:savedBoat});
+   points.set(box,p);
+   if(typeof box.aboard==='boolean'){queue.push(box);continue}
+   if(box.parentBox){
+    const key=idKey(box.parentBox);
+    if(!children.has(key))children.set(key,[]);
+    children.get(key).push(box);
+    continue;
+   }
+   // Allow the measured deck and hold, including the negative Z of the
+   // lower deck. Higher loose tiers need a supporting box in the same scan.
+   if(!box.loose||!valid(p)||!finite(p.up)||Math.abs(p.forward)>15.25||
+      Math.abs(p.starboard)>6.1||p.up< -4.5||p.up>8)continue;
+   if(p.up<=1.5)accept(box,true);
+   else upper.push(box);
+  }
+  // Follow links outward from known roots. Cycles and missing parents
+  // have no root and never enter the queue. Each box is counted once.
+  for(const base of queue){
+   const root=resolved.get(base)||base,foot=points.get(base);
+   for(const child of children.get(idKey(base.id))||[]){
+    if(resolved.has(child))continue;
+    if(!root.aboard){
+     resolved.set(child,{...child,aboard:false});
+     queue.push(child);
+     continue;
+    }
+    // Never give a live box a stale parent from the last save. A child
+    // without a live reading can still use a confirmed mounting point.
+    if(!!base.live!==!!child.live&&(child.live||root.estimatedAboard))continue;
+    const top=points.get(child);
+    if((top&&!valid(top))||(foot&&!valid(foot)))continue;
+    if(foot&&top&&(gap(foot,top)>3||
+       (finite(foot.up)&&finite(top.up)&&Math.abs(foot.up-top.up)>3)))continue;
+    accept(child,root.estimatedAboard);
+   }
+   if(!root.aboard||!valid(foot)||!finite(foot.up))continue;
+   for(const box of upper){
+    if(resolved.has(box)||!!box.live!==!!base.live)continue;
+    const top=points.get(box),rise=top.up-foot.up;
+    if(rise>.3&&rise<=2.5&&gap(foot,top)<.75)accept(box,true);
+   }
+  }
+  return resolved.size?{...inventory,boxes:boxes.map(b=>resolved.get(b)||b)}:inventory;
+ }
  function locate(box,old,saved,pose){
   if(box?.aboard!==true)return null;
+  if(valid(box.deckOffset))return {...box.deckOffset,source:box.live?'Live estimate':'Saved estimate'};
+  if(box.estimatedAboard)return null;
   const fixed=old?.aboard===true&&valid(old.shipLocal)?old.shipLocal:null;
   const prior=fixed||(old?.aboard===true?local(old,saved):null);
   if(box.livePosition&&pose){
@@ -46,15 +116,12 @@
   const previous=new Map((saved?.inventory?.boxes||[]).map(b=>[idKey(b.id),b]));
   // The inventory clock is coarser than the vessel feed. Never pair a later
   // pose with the same scan or subtract the boat's travel from a fixed box.
-  const speed=pose?.vessel?.speed;
-  const paired=pose&&manifest?.session&&pose.session===manifest.session&&live?.session===pose.session
-   &&Math.abs(pose.at-manifest.at*1000)<1800&&
-   (finite(speed)?Math.abs(speed)<.25:pose.vessel?.driving===false);
+  const paired=live?.session&&live.session===manifest?.session?inventoryFrame(manifest,pose):null;
   const points=[];
   let target=null;
   for(const b of boxes){
    if(b.aboard!==true)continue;
-   const p=locate(b,b.live?previous.get(idKey(b.id)):b,saved,paired?pose:null);
+   const p=locate(b,b.live?previous.get(idKey(b.id)):b,saved,paired);
    if(!p)continue;
    const pt={...p,box:b};
    if(b===box)target=pt;
@@ -142,5 +209,5 @@
    <div class="deckNote">Schematic only. Heights are approximate.</div>
   </div></div>`;
  }
- root.Deck={model,render,local,direction};
+ root.Deck={model,render,local,direction,inventoryFrame,classify};
 })(typeof window==='object'?window:globalThis);

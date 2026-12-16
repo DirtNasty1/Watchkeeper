@@ -309,15 +309,17 @@ function attachmentOffset(t) {
 
 // AttachParent is an optional soft object path preceding ActorClass. Walk
 // the tags up to that exact class boundary so another actor cannot supply
-// the attachment. Loose boxes and unknown parents have no proven location.
+// the attachment. Only an explicit empty optional identifies a loose box.
 function boxAttachment(b, classEnd, boatName) {
   const header = b.subarray(Math.max(0, classEnd - 16384), classEnd);
   const start = header.lastIndexOf(nameTag('AttachParent'));
   if (start < 0) return null;
   try {
     const parent = tag(header, start), data = parent.data;
-    if (parent.types.join('/') !== 'OptionalProperty/SoftObjectProperty' ||
-        data.length < 4 || data.readUInt32LE(0) !== 1) return null;
+    if (parent.types.length !== 2 || parent.types[0] !== 'OptionalProperty' ||
+        parent.types[1] !== 'SoftObjectProperty' || data.length < 4) return null;
+    const present = data.readUInt32LE(0);
+    if (present !== 1 && !(present === 0 && data.length === 4)) return null;
     let p = parent.next, transform = null;
     for (let i = 0; i < 32 && p < header.length; i++) {
       const t = tag(header, p);
@@ -325,6 +327,7 @@ function boxAttachment(b, classEnd, boatName) {
       if (t.name === 'AttachTransform') transform = t;
       if (t.name === 'ActorClass') {
         if (t.next !== header.length || t.types[0] !== 'ObjectProperty') return null;
+        if (present === 0) return {aboard:null, loose:true};
         const asset = word(data, word(data, 4).next);
         const size = data.readUInt32LE(asset.next), offset = asset.next + 4;
         if (size > 512 || offset + size !== data.length) return null;
@@ -333,6 +336,9 @@ function boxAttachment(b, classEnd, boatName) {
           const shipLocal = attachmentOffset(transform);
           return shipLocal ? {aboard:true, shipLocal} : {aboard:true};
         }
+        // A stacked box's transform is relative to its parent box, not the barge.
+        const stack = /^PersistentLevel\.(BP_Inventory_PlayerBox(?:_Large|_Small)?_C)_?(\d{1,20})\.[A-Za-z_]\w{0,127}$/.exec(path);
+        if (stack) return {aboard:null, parentBox:stack[1] + stack[2]};
         return path === 'PersistentLevel.WorldStaticActor.Box' ? {aboard:false} : null;
       }
       p = t.next;
@@ -354,7 +360,8 @@ function readInventory(b, boatName) {
       if (at < 0) break;
       p = at + marker.length;
       if (!player) {
-        if (b.toString('latin1', p, p + 8) === '_Large_C') p += 8;
+        const suffix = b.toString('latin1', p, p + 8);
+        if (suffix === '_Large_C' || suffix === '_Small_C') p += 8;
         else if (b.toString('latin1', p, p + 2) === '_C') p += 2;
         else continue;
       }
@@ -375,7 +382,7 @@ function readInventory(b, boatName) {
         }
         const position = vector(actor.fields.Transform);
         if (!position) continue;
-        const fallback = cls.includes('Large') ? 'Large box' : 'Storage box';
+        const fallback = cls.includes('_Large') ? 'Large box' : cls.includes('_Small') ? 'Small box' : 'Storage box';
         const attachment = boxAttachment(b, classEnd, boatName) || {aboard:null};
         boxes.set(id, {id, name:inv.label || fallback, ...position, items:inv.items,
           ...attachment, usedSlots:inv.usedSlots, maxSlots:null});
