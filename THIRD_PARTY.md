@@ -18,11 +18,13 @@ emcmake cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
-This identifies the upstream version change. A byte-for-byte reproduction of the npm binary with a particular Emscripten version has not been verified.
+The [decoder verification run](https://github.com/DirtNasty1/Watchkeeper/actions/runs/49715287036) reproduced all 92,143 bytes with Emscripten 3.1.48 and upstream commit `ebed82851988add824e092dc4db320c8fa39aaca`. The release workflow repeats that check and includes the corresponding source and rebuild instructions in `ooz-wasm-2.0.0-source.zip`.
 
 ## Windows viewer and mod loader
 
-Microsoft .NET Framework, Visual Studio, [WebView2](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution) and [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) are external components under their respective terms. No installer, Microsoft DLLs, UE4SS binaries, game assets or player files accompany this source distribution.
+Microsoft .NET Framework, Visual Studio, [WebView2](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution) and [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) are external components under their respective terms. The source distribution includes the installer code and build scripts. It excludes compiled installers, Microsoft DLLs, UE4SS binaries, game assets and player files.
+
+The Windows installer and update ZIP include WebView2 SDK files and their notices. Players who need the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) obtain it from Microsoft. The optional live tracking and automatic launch features use an existing compatible UE4SS installation or the player's [UE4SS TLC v1.4 ZIP from Nexus Mods](https://www.nexusmods.com/thelastcaretaker/mods/4?tab=files). When a game feature needs the loader, Setup checks for a matching UE4SS ZIP in Downloads or accepts a file selected by the player. It verifies the archive's SHA-256 digest before importing the loader. The shared loader remains installed after Watchkeeper is removed.
 
 ## Chart and quest references
 

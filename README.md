@@ -2,15 +2,50 @@
 
 An unofficial, open-source second-monitor companion for **The Last Caretaker** on Windows. Watchkeeper follows your position, vessel, quests and inventory while you play. It reads local data and keeps your notes, pins and travel history in the viewer profile.
 
-The chart works from saves. For live tracking, install the optional Lua mod on a compatible UE4SS setup. Distant containers can still show saved counts. Check each source label before relying on a total.
+## Install the Windows app
 
-This repository contains source code. To try it without compiling the Windows desktop app, use the local viewer below. For navigation, controls and storage details see [the player guide](README.txt).
+1. Under **Assets** on the [Windows beta release](https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.2), download **`Watchkeeper-Setup-0.1.0-beta.2.exe`**. This is the only Watchkeeper file you need.
+2. Close The Last Caretaker and Watchkeeper. Run Setup. Leave the two game options off to use the map and dashboard from saves, or [enable live tracking](#add-live-tracking).
+3. Click **Install**, then **Launch Watchkeeper**. Start the game and load your world. Click the status at the top right and check **Save source**.
+
+Setup installs Watchkeeper for your Windows account and adds it to the Start menu. **Create a desktop shortcut** is on by default. If Setup reports a missing runtime, choose **Get WebView2** to install the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+
+The beta is unsigned, so Windows may show an unknown publisher warning. Use the official release linked above. For controls and storage details, see the [player guide](README.txt).
+
+## Add live tracking
+
+Back up your saves before using mods. You can run Setup again later to add these options.
+
+1. Choose **Live tracking** to follow your current game. Choose **Open Watchkeeper with the game** if you want it to launch when you play.
+2. Setup checks your Steam libraries for The Last Caretaker. If it cannot find the game, use **Choose game file** to select the game executable.
+3. Both options require a compatible UE4SS loader. If prompted, click **Get UE4SS** and download **UE4SS TLC v1.4** from [Nexus Mods](https://www.nexusmods.com/thelastcaretaker/mods/4?tab=files). Return to Setup. It checks Downloads for the original ZIP and shows its name. If it doesn't appear, click **Choose loader ZIP** and select the download. Setup handles extraction and leaves existing loaders in place.
+4. Click **Install** or **Apply changes**. Load your world and open **Game connection** using the top-right status button. For live tracking, look for **Connected**, then check each reading's **Live** or **Saved** label. Distant containers can still show saved counts.
+
+Game updates can affect mod compatibility. If your loader is incompatible, you can keep using Watchkeeper with saves alone.
+
+## Uninstall
+
+Close the game and Watchkeeper. In Windows, open **Settings → Apps → Installed apps**, find **Watchkeeper** and select **Uninstall**. Your saves, layouts, pins and settings stay on the PC. The shared UE4SS loader stays installed.
+
+## Send feedback
+
+Choose **Feedback** at the bottom of the app. Select **Report a bug** or **Suggest a feature**, then enter a summary and details. For bugs, include the steps you took and the result you expected.
+
+**Open on GitHub** opens a draft on the [Watchkeeper Issues page](https://github.com/DirtNasty1/Watchkeeper/issues). GitHub receives the entered text and app version when the link opens. Sign in to GitHub, review the draft, and submit it to make the report public. **Copy for Discord** puts a draft on your clipboard for you to paste and send yourself. Long reports can be copied into either service. Leave out personal information and save files. Watchkeeper keeps unsent drafts in memory until you close the app.
 
 ## Check for updates
 
-Click **Check for updates** at the bottom of the viewer. It shows your installed version, checks the project's public GitHub releases, including betas, and offers the Windows ZIP and notes for a newer build. Checks only run on demand. They send a request for the public release list to GitHub without including game data. The viewer never installs a download.
+The official Windows app checks GitHub releases once in the background each time it starts, including when it opens with the game. The check includes betas. Your saves and tracking data stay on your PC. You can also click **Check for updates** at the bottom of the window.
 
-A release build already knows its repository. If you built the viewer locally, enter the publisher's GitHub repository link once, or pass `-Repository owner/Watchkeeper` to the Windows build script. Only use a project you trust. For first-time setup and publishing, see [Publishing an update](RELEASES.md) in the source archive.
+When a newer Windows release is available, the button changes to **Update available**. Click it to review the release notes. You can keep playing. Watchkeeper only downloads and installs an update after you confirm.
+
+1. Close the game. If Watchkeeper closes too, reopen it from Start.
+2. Open **Update available**, choose **Download & Install Update** and confirm.
+3. Leave Watchkeeper open while it verifies the Windows ZIP against GitHub's SHA-256 digest. The app installs the update and restarts with your layouts, settings and pins intact.
+
+If you're on **0.1.0-beta.1**, the install button is missing or a release calls for a mod update, download the new **Setup** EXE from [Watchkeeper releases](https://github.com/DirtNasty1/Watchkeeper/releases). Close the game and Watchkeeper, then run Setup and choose the features you want. If verification fails, stop and check the release and its checksum before retrying.
+
+Custom builds and the Node.js viewer check for updates manually. Automatic checks and in-app installation are available in the official Windows build configured for `DirtNasty1/Watchkeeper`. For first-time setup and publishing, see [Publishing an update](RELEASES.md) in the source archive.
 
 ## Dashboard layouts
 
@@ -50,14 +85,7 @@ Replace that example path with the folder containing `lib` and `runtimes`. Use `
 
 The desktop viewer checks Steam libraries for the game. To override diagnostics set `WATCH_GAME` to the outer Voyage folder before starting the viewer. Save and live data are read independently of game detection.
 
-## Add live tracking
-
-1. Back up your saves and close the game. Check that your [game-specific UE4SS loader](https://www.nexusmods.com/thelastcaretaker/mods/4?tab=files) works with your game build. Game updates can break mods.
-2. After `npm.cmd run build`, copy the generated `optional\Watchkeeper` folder into `Voyage\Binaries\Win64\ue4ss\Mods` beneath the outer game directory. Keep the other mods and loader settings intact.
-3. To start the Windows viewer with the game, put the desktop build in `%LOCALAPPDATA%\Programs\Watchkeeper` and copy `optional\WatchkeeperAutoOpen` into the same Mods directory. This optional script starts that executable. Use the manual shortcut if your profile path contains characters the launcher declines.
-4. Load a world and open the connection panel. Position can update up to ten times per second. Inventory, resources and quest data refresh about every two seconds when available. The Auto dashboard switches between Sailing, Aboard and Explore.
-
-The bridge writes `watchkeeper.json` and `watchkeeper-inventory.json` beside the game's SaveGames folder. To uninstall, close the game and remove only the Watchkeeper mod folders you added and any activation entries you created. Do not remove a shared loader.
+For the Windows installer and release tests, follow [Build a local candidate](RELEASES.md#build-a-local-candidate). The optional bridge writes `watchkeeper.json` and `watchkeeper-inventory.json` beside the game's SaveGames folder. Position can update up to ten times per second. Inventory, resources and quest data refresh about every two seconds when available.
 
 ## Run the checks
 

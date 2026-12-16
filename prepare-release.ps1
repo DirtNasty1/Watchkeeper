@@ -89,7 +89,8 @@ if(!repo || api.repository(repo)!==repo || !api.valid(version) || !/^[0-9]/.test
     & (Join-Path $PSScriptRoot 'desktop/build.ps1') @build | Out-Null
     if ($LASTEXITCODE -ne 0) {throw 'Desktop build failed.'}
     $built = & (Join-Path $desktop 'Watchkeeper.exe') --update-info | ConvertFrom-Json
-    if ($LASTEXITCODE -ne 0 -or $built.version -cne $version -or $built.repository -cne $Repository) {
+    if ($LASTEXITCODE -ne 0 -or $built.version -cne $version -or $built.repository -cne $Repository -or
+        $built.canInstall -ne ($Repository -eq 'DirtNasty1/Watchkeeper')) {
         throw 'The desktop update settings do not match this release.'
     }
 
@@ -107,9 +108,10 @@ if(!repo || api.repository(repo)!==repo || !api.valid(version) || !/^[0-9]/.test
         }
     }
     $windows = Join-Path $out "Watchkeeper-Windows-$version.zip"
+    $setup = Join-Path $out "Watchkeeper-Setup-$version.exe"
     $sources = Join-Path $out "Watchkeeper-Source-$version.zip"
     $sums = Join-Path $out 'SHA256SUMS.txt'
-    foreach ($path in $windows,$sources,$sums) {
+    foreach ($path in $setup,$windows,$sources,$sums) {
         if (Test-Path -LiteralPath $path) {Assert-ReleaseFile $path}
     }
     $temporary = Join-Path $desktop 'windows.zip'
@@ -125,11 +127,96 @@ if(!repo || api.repository(repo)!==repo || !api.valid(version) || !/^[0-9]/.test
         if ($check.Entries.Count -ne $files.Count) {throw 'Unexpected Windows ZIP contents.'}
         foreach ($file in $files.GetEnumerator()) {Compare-ReleaseEntry $check $file.Key $file.Value}
     } finally {$check.Dispose()}
+    # Bundle the very same ZIP used by the updater. Setup has no WebView2
+    # dependency of its own, even when run on a clean machine.
+    if (!$BuildTools) {$BuildTools = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\2022\BuildTools'}
+    $compiler = Join-Path $BuildTools 'MSBuild\Current\Bin\Roslyn\csc.exe'
+    $fx = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319'
+    $setupInfo = Join-Path $desktop 'SetupPayload.g.cs'
+    $setupExe = Join-Path $desktop 'WatchkeeperSetup.exe'
+    $setupTest = Join-Path $desktop 'TestSetup.exe'
+    $digest = (Get-FileHash -LiteralPath $temporary).Hash
+    [IO.File]::WriteAllText($setupInfo,('internal static class SetupPayload { internal const string Sha256 = "' + $digest + '"; }'))
+    $setupArgs = @('/nologo','/optimize+','/platform:x86',"/win32icon:$PSScriptRoot\desktop\watchkeeper.ico","/resource:$temporary,windows.zip")
+    if ($LocalTestOnly) {$setupArgs += '/define:SETUP_LOCAL'}
+    foreach ($reference in 'System.dll','System.Core.dll','System.Net.Http.dll','System.Web.Extensions.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Xaml.dll','Microsoft.CSharp.dll','WPF\PresentationCore.dll','WPF\PresentationFramework.dll','WPF\WindowsBase.dll') {
+        $setupArgs += "/reference:$fx\$reference"
+    }
+    $setupArgs += @($setupInfo,'desktop\BuildInfo.g.cs','desktop\Setup.cs','desktop\SetupFiles.cs','desktop\SetupGame.cs','desktop\SetupShell.cs',
+        'desktop\SetupEngine.cs','desktop\SetupWindow.cs','desktop\WindowTitleBar.cs','desktop\UpdateInstall.cs','desktop\ReleaseFeed.cs','desktop\UpdateSwap.cs')
+    & $compiler @setupArgs /target:winexe /main:SetupProgram "/out:$setupExe"
+    if ($LASTEXITCODE) {throw 'Could not compile Watchkeeper Setup.'}
+    $verify = Start-Process -FilePath $setupExe -ArgumentList '--verify' -WindowStyle Hidden -PassThru
+    if (!$verify.WaitForExit(15000) -or $verify.ExitCode -ne 0) {throw 'Setup payload verification failed.'}
+    & $compiler @setupArgs /target:exe /define:SETUP_TEST /main:TestSetup "/out:$setupTest" desktop\TestSetup.cs desktop\TestSetupGame.cs
+    if ($LASTEXITCODE) {throw 'Could not compile setup tests.'}
+    & $setupTest
+    if ($LASTEXITCODE) {throw 'Watchkeeper Setup tests failed.'}
+
+    # Test update selection for every build. Swap and handoff tests require
+    # the package notices from the signed SDK and only run for release builds.
+    $flags = @('/nologo','/target:exe','/platform:x86','/define:UPDATE_SWAP_TEST')
+    foreach ($reference in 'System.dll','System.Core.dll','System.Net.Http.dll','System.Web.Extensions.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll','System.Windows.Forms.dll') {
+        $flags += "/reference:$fx\$reference"
+    }
+    $updateTests = @('TestInstall')
+    if (!$LocalTestOnly) {$updateTests += 'TestSwap'}
+    foreach ($test in $updateTests) {
+        $program = Join-Path $desktop "$test.exe"
+        & $compiler @flags "/out:$program" "/main:$test" "desktop\$test.cs" desktop\BuildInfo.g.cs desktop\ReleaseFeed.cs desktop\UpdateInstall.cs desktop\UpdateSwap.cs
+        if ($LASTEXITCODE -ne 0) {throw "Could not compile $test."}
+        & $program $temporary $version
+        if ($LASTEXITCODE -ne 0) {throw "Updater test $test failed."}
+    }
+    if (!$LocalTestOnly) {
+        # Verify that the production helper starts with no WebView2 DLLs.
+        $isolated = Join-Path $desktop 'isolated'
+        Initialize-ReleaseDirectory $isolated
+        $helper = Join-Path $isolated 'Watchkeeper.Update.exe'
+        Copy-Item -LiteralPath (Join-Path $desktop 'Watchkeeper.exe') -Destination $helper
+        $process = Start-Process -WindowStyle Hidden -FilePath $helper -WorkingDirectory $isolated -PassThru
+        if (!$process.WaitForExit(15000) -or $process.ExitCode -ne 0) {throw 'Standalone update helper failed.'}
+
+        # Run two console hosts in a separate folder. Only this test copy of
+        # the archive has its GUI replaced with a readiness signal.
+        $trial = Join-Path $desktop 'handoff trial'
+        $next = Join-Path $desktop 'next'
+        $stage = Join-Path $trial ('.watchkeeper-update-' + [guid]::NewGuid().ToString('N'))
+        foreach ($dir in $trial,$stage,$next) {Initialize-ReleaseDirectory $dir}
+        $previous = Join-Path $trial 'BuildInfo.cs'
+        $info = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'desktop/BuildInfo.g.cs'))
+        [IO.File]::WriteAllText($previous,$info.Replace($version,'0.0.0-0'))
+        foreach ($dir in $trial,$next) {
+            $metadata = if ($dir -eq $trial) {$previous} else {'desktop\BuildInfo.g.cs'}
+            & $compiler @flags "/out:$dir\Watchkeeper.exe" /main:TestHandoff desktop\TestInstall.cs $metadata desktop\ReleaseFeed.cs desktop\UpdateInstall.cs desktop\UpdateSwap.cs
+            if ($LASTEXITCODE -ne 0) {throw 'Failed to compile the handoff test.'}
+        }
+        $fixture = Join-Path $stage 'release.zip'
+        Copy-Item -LiteralPath $temporary -Destination $fixture
+        $archive = [IO.Compression.ZipFile]::Open($fixture,[IO.Compression.ZipArchiveMode]::Update)
+        try {
+            $archive.GetEntry('Watchkeeper/Watchkeeper.exe').Delete()
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,"$next\Watchkeeper.exe",'Watchkeeper/Watchkeeper.exe')
+        } finally {$archive.Dispose()}
+        $hash = (Get-FileHash -LiteralPath $fixture).Hash
+        & "$trial\Watchkeeper.exe" $fixture $hash $version
+        if ($LASTEXITCODE -ne 0) {throw 'The update handoff failed.'}
+        $deadline = [datetime]::UtcNow.AddSeconds(40)
+        while (!(Test-Path -LiteralPath "$stage\finished") -and [datetime]::UtcNow -lt $deadline) {Start-Sleep -Milliseconds 200}
+        if (!(Test-Path -LiteralPath "$stage\finished") -or
+            [IO.File]::ReadAllText("$trial\activated.txt") -cne $version -or
+            (Get-FileHash -LiteralPath "$trial\Watchkeeper.exe").Hash -ne (Get-FileHash -LiteralPath "$next\Watchkeeper.exe").Hash) {
+            throw 'The replacement process did not confirm the new version.'
+        }
+        Write-Host 'Standalone helper, process handoff, installation and startup signal passed.'
+    }
+    Copy-Item -LiteralPath $setupExe -Destination $setup -Force
     Copy-Item -LiteralPath $temporary -Destination $windows -Force
     Copy-Item -LiteralPath $source.Archive -Destination $sources -Force
-    if ((Get-FileHash -LiteralPath $sources).Hash -ne $source.SHA256 -or
+    if ((Get-FileHash -LiteralPath $setup).Hash -ne (Get-FileHash -LiteralPath $setupExe).Hash -or
+        (Get-FileHash -LiteralPath $sources).Hash -ne $source.SHA256 -or
         (Get-FileHash -LiteralPath $windows).Hash -ne (Get-FileHash -LiteralPath $temporary).Hash) {throw 'Release copy verification failed.'}
-    $lines = foreach ($path in $windows,$sources) {
+    $lines = foreach ($path in $setup,$windows,$sources) {
         (Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant() + '  ' + [IO.Path]::GetFileName($path)
     }
     [IO.File]::WriteAllText($sums,($lines -join [char]10) + [char]10,[Text.Encoding]::ASCII)

@@ -45,6 +45,8 @@ class Field {
     for(const [,id] of html.matchAll(/ id="([^"]+)"/g)) fields.set('#'+id,new Field(id));
   }
   focus(){document.activeElement=this}
+  removeAttribute(name){delete this[name]}
+  select(){this.setSelectionRange(0,this.value.length)}
   blur(){document.activeElement=null}
   setSelectionRange(a,b){this.selectionStart=a;this.selectionEnd=b}
   showModal(){this.open=true}
@@ -90,15 +92,15 @@ const globals = {
     return {ok:true,json:async()=>snapshot};
   }
 };
-function launch(){
+function launch(overrides={}){
   // Recreate the DOM and script context, retaining only the simulated profile
   // and data sources. Restored layouts must not depend on the old JS state.
   listeners.clear();fields.clear();document.activeElement=null;
   for(const [,id] of source.matchAll(/ id="([^"]+)"/g))fields.set('#'+id,new Field(id));
   fields.set('[data-action=pin]',new Field('pin'));
-  const sandbox=vm.createContext({...globals});
+  const sandbox=vm.createContext({...globals,...overrides});
   sandbox.window=sandbox;
-  for(const file of ['ports.js','helm.js','dashboard.js','deck.js','layout-grid.js','layout.js','release.js','updates.js','app.js'])
+  for(const file of ['ports.js','helm.js','dashboard.js','deck.js','layout-grid.js','layout.js','release.js','updates.js','feedback-model.js','feedback.js','app.js'])
     vm.runInContext(read(file),sandbox,{filename:file});
 }
 function fire(kind,attrs){
@@ -452,13 +454,38 @@ async function checkTransitions(){
 async function main(){
   launch();
   await settle();
-  assert.equal(updateReads,0,'No update check on launch');
+  assert.equal(updateReads,0,'The browser viewer stays offline on launch');
   assert.equal($('#checkUpdates').id,'checkUpdates');
   click({action:'updates'});await settle();
   assert.equal(updateReads,1);
   assert.match(html('#updateBody'),/Connect to GitHub Releases/);
   click({action:'close'});
   assert.equal($('#dialog').open,false);
+  click({action:'feedback'});await settle();
+  assert.equal(updateReads,2);
+  assert.equal($('#feedbackCopy').disabled,true);
+  assert.equal($('#feedbackGitHub').href,undefined);
+  $('#feedbackTitle').value='Heading freezes';$('#feedbackTitle').oninput();
+  $('#feedbackDetails').value='Turn the boat & check the marker.';$('#feedbackDetails').oninput();
+  assert.equal(new URL($('#feedbackGitHub').href).searchParams.get('title'),'[Bug] Heading freezes');
+  $('#feedbackKindSuggestion').onclick();
+  assert.equal($('#feedbackTitle').value,'');
+  $('#feedbackTitle').value='Bigger text';$('#feedbackTitle').oninput();
+  $('#feedbackDetails').value='Increase font size';$('#feedbackDetails').oninput();
+  assert.equal(new URL($('#feedbackGitHub').href).searchParams.get('title'),'[Suggestion] Bigger text');
+  click({action:'close'});click({action:'feedback'});await settle();
+  assert.equal($('#feedbackTitle').value,'Bigger text');
+  $('#feedbackKindBug').onclick();
+  assert.equal($('#feedbackTitle').value,'Heading freezes');
+  await $('#feedbackCopy').onclick();
+  assert.equal($('#feedbackFallback').hidden,false);
+  assert.equal($('#feedbackFallback').value,'[Bug] Heading freezes\n\nTurn the boat & check the marker.\n\nWatchkeeper v0.1.0-beta.1');
+  assert.equal($('#feedbackFallback').selectionEnd,$('#feedbackFallback').value.length);
+  $('#feedbackClear').onclick();
+  assert.equal($('#feedbackTitle').value,'');
+  assert.equal($('#feedbackGitHub').href,undefined);
+  $('#feedbackClear').onclick();assert.equal($('#feedbackTitle').value,'Heading freezes');
+  click({action:'close'});
   assert.equal(saveReads,1);
   await fastTimer?.();await settle();
   assert.equal(liveReads,0,'No fast requests while waiting for gameplay');
@@ -611,6 +638,26 @@ async function main(){
   await checkDashboard();
   await checkLayouts();
   await checkTransitions();
+  const updateRequests=[];
+  const repo='DirtNasty1/Watchkeeper';
+  launch({location:{origin:'https://watchkeeper.invalid'},async fetch(url,options){
+    if(!url.startsWith('/api/update')&&!url.startsWith('/api/install-update'))return globals.fetch(url,options);
+    updateRequests.push(url);
+    if(url==='/api/update-info')return {ok:true,json:async()=>({version:'0.1.0-beta.2',repository:repo,canInstall:true})};
+    if(url==='/api/updates?repo='+repo && options.headers['X-Watchkeeper-Check']==='1')
+      return {ok:true,json:async()=>[{tag_name:'v0.1.0-beta.3',draft:false,assets:[
+        {name:'Watchkeeper-Windows-0.1.0-beta.3.zip',state:'uploaded',digest:'sha256:'+'4'.repeat(64)}]}]};
+    throw Error('Unexpected update request '+url);
+  }});
+  await settle();
+  assert.equal($('#dialog').open,false);
+  assert.match(html('#checkUpdates'),/Update available/);
+  assert.ok($('#checkUpdates').classList.contains('updateReady'));
+  click({action:'updates'});await settle();
+  assert.match(html('#updateBody'),/Download &amp; Install Update/);
+  click({action:'close'});await periodic();await settle();
+  assert.deepEqual(updateRequests,['/api/update-info','/api/updates?repo='+repo]);
+  console.log('Desktop startup shows an update once and waits for a player decision.');
   console.log('App integration passed for custom layouts, view transitions, automatic dashboard views, inventory changes, navigation, subsecond turns, live and saved readings, quest pins, settings, storage chart links, history and disconnects.');
 }
 main().catch(error=>{console.error(error);process.exitCode=1});

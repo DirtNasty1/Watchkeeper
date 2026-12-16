@@ -72,6 +72,33 @@ test('Select the newest complete Windows release, regardless of date or prerelea
   url:'https://github.com/'+repo+'/releases/tag/1.2.3'});
 });
 
+test('Setup uses the selected release tag, exact asset name and its own checksum',()=>{
+ for(const tag of ['v1.2.0-beta.2','1.2.0+build.5']){
+  const version=tag.replace(/^v/,''),item=release(tag);
+  const name='Watchkeeper-Setup-'+version+'.exe';
+  const setup={name,state:'uploaded',size:15,digest:'sha256:'+'A'.repeat(64),browser_download_url:'https://example.invalid/'};
+  item.assets.unshift(setup);
+  const download='https://github.com/'+repo+'/releases/download/'+tag+'/'+name;
+  const found=github([item],repo);
+  assert.equal(found.sha256,digest);
+  assert.deepEqual(found.setup,{url:download,sha256:'a'.repeat(64)});
+  delete setup.digest;
+  assert.deepEqual(github([item],repo).setup,{url:download,sha256:''});
+  assert.equal(github([item,release('2.0.0')],repo).setup,undefined);
+  assert.equal(github([{...item,assets:[setup]}],repo),null);
+ }
+});
+
+test('Incomplete, ambiguous or mismatched Setup assets leave a valid ZIP release unchanged',()=>{
+ const item=release('v1.2.3'),expected=github([item],repo);
+ const setup={name:'Watchkeeper-Setup-1.2.3.exe',state:'uploaded',size:100};
+ for(const patch of [{state:'new'},{size:0},{size:'20'},{digest:'sha256:bad'},{name:'Watchkeeper-Setup-1.2.4.exe'},
+  {name:'Watchkeeper-setup-1.2.3.exe'},{name:setup.name+'.zip'},{name:'../'+setup.name}]){
+  assert.deepEqual(github([{...item,assets:[...item.assets,{...setup,...patch}]}],repo),expected);
+ }
+ assert.deepEqual(github([{...item,assets:[...item.assets,setup,setup]}],repo),expected);
+});
+
 test('Draft, partial, mismatched and malformed releases cannot supersede an available build',()=>{
  const fixture=release('v1.0.0'),asset=fixture.assets[0];
  const broken=[null,{},release('../../invalid'),release('1.2.3',{draft:'false'}),release('1.0.0',{body:{}}),

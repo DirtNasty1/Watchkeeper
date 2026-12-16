@@ -15,7 +15,7 @@ try {
     ['build-bridge.cjs'], ['desktop/parser/build.cjs'],
     ['test-helm.cjs'], ['test-dashboard.cjs'], ['test-chart.cjs'],
     ['test-cargo.cjs'], ['test-deck.cjs'], ['test-layout-grid.cjs'], ['test-release.cjs'], ['test-updates.cjs'], ['test-save.cjs'], ['test-server.cjs'],
-    ['test-app.cjs'], ['desktop/parser/test.cjs','--fixtures']
+    ['test-feedback.cjs'], ['test-app.cjs'], ['desktop/parser/test.cjs','--fixtures']
   ]) {
     console.log('\nRunning ' + args.join(' '));
     const child=spawnSync(process.execPath,args,{cwd:__dirname,env,stdio:'inherit'});

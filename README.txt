@@ -1,12 +1,29 @@
 WATCHKEEPER  |  The Last Caretaker
 Windows companion, beta
 
-For the Windows ZIP, extract the files and copy the Watchkeeper folder to %LOCALAPPDATA%\Programs. Keep the application files together and open Watchkeeper.exe. The desktop app uses Microsoft Edge WebView2.
+INSTALL
+1. Download Watchkeeper-Setup-0.1.0-beta.2.exe under Assets.
+   https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.2
+2. Close The Last Caretaker and Watchkeeper, then run Setup. The default installation reads your saves without any mods. For live tracking or automatic launch, see the optional steps below.
+3. Choose Install, then Launch Watchkeeper. Load a world in the game and check Save source using the top-right status button.
+
+Setup installs for your Windows account and adds a Start menu entry. You can turn off Create a desktop shortcut. If needed, select Get WebView2 to install Microsoft's runtime.
+https://developer.microsoft.com/microsoft-edge/webview2/
+
+FEEDBACK
+Choose Feedback, then Report a bug or Suggest a feature. Enter a summary and details. Open on GitHub sends the draft and app version to GitHub. Sign in there, review and submit to post it publicly. You can also use Copy for Discord, then paste and send the draft yourself. Keep personal information and save files out of public reports.
 
 UPDATES
-Select Check for updates at the bottom of Watchkeeper. Published builds already know where to check. If the app asks for a link, paste the trusted project's public GitHub address and choose Check and save. No login is needed. The viewer only checks when asked. You can keep playing while a new version is available.
+The official Windows app checks GitHub releases, including betas, once in the background each time Watchkeeper opens, even when it starts with the game. You can also click Check for updates at the bottom of the window.
 
-Read the notes, then select Download Windows ZIP to open the download in your browser. Close Watchkeeper and the game. Extract the ZIP, then copy the files inside the new Watchkeeper folder into the existing app folder. Replace the matching files. Leave your viewer profile and game saves alone. If you use the optional mods, follow the release notes for those folders too. Reopen the app and check the installed version.
+When a newer Windows release is available, the button changes to Update available. Click it to read the release notes. You can keep playing. Nothing downloads or installs until you confirm.
+
+When you're ready, close the game. If Watchkeeper closes too, reopen it from Start. Click Update available, choose Download & Install Update and confirm. Leave Watchkeeper open while it verifies the download. The app restarts with your layouts, pins and settings intact.
+
+Custom builds and the Node.js viewer only check when you click Check for updates. If asked, paste the project's public GitHub address and choose Check and save.
+
+For an older version without this button, or if the release notes call for a mod update, download the new Setup EXE. Close the game and Watchkeeper, then run Setup again. If verification fails, check the release and its checksum before retrying.
+https://github.com/DirtNasty1/Watchkeeper/releases
 
 OPTIONAL NODE.JS VIEWER
 Extract the source ZIP. Follow README.md to restore the decoder and build the optional mod. In the project folder, double-click Start Watchkeeper.cmd. Move the viewer to your second monitor. Leave the command window open while you play. Closing that window ends syncing. If the viewer doesn't open, use http://127.0.0.1:47637 in Edge or Chrome while the launcher runs.
@@ -15,16 +32,18 @@ SAVE TRACKING
 Watchkeeper follows the newest manual or automatic save. Use the top-right status button to select a slot. The app checks every second and reads changed files. It never writes to your saves. Discoveries and explored water refresh on save. Position, inventory, quests, objective counters and vessel readings use the selected save when their live source is missing. After loading a different world, check that the selected save matches. Live readings always follow the current game. Disable live tracking in Game connection to review older saves.
 
 LIVE TRACKING (optional, experimental)
-The optional Watchkeeper mod requires a working, compatible UE4SS installation. If the connection panel reports a fatal loader error, get the game-specific version for your build first, then verify you can load a game with that loader. The launcher does not install or replace UE4SS.
-https://www.nexusmods.com/thelastcaretaker/mods/4?tab=files
+Back up your saves. Close the game and Watchkeeper and run Setup.
+1. Select Live tracking, Open Watchkeeper with the game, or both. Setup checks your Steam libraries. Use Choose game file only if it cannot find the game.
+2. If prompted, click Get UE4SS and download UE4SS TLC v1.4 for The Last Caretaker. Return to Setup. It checks Downloads for the ZIP. If the filename doesn't appear, click Choose loader ZIP and select the unopened ZIP. Setup handles the files.
+   https://www.nexusmods.com/thelastcaretaker/mods/4?tab=files
+3. Click Install or Apply changes. Start the game and load your world. Click the top-right status button in Watchkeeper. Connected under Live tracking confirms position. Check each reading for Live or Saved.
 
-Back up your saves before using mods. Close the game. Copy the whole optional\Watchkeeper folder into the game's Voyage\Binaries\Win64\ue4ss\Mods folder. In a standard Steam library the final script path is
-steamapps\common\Voyage\Voyage\Binaries\Win64\ue4ss\Mods\Watchkeeper\Scripts\main.lua
-Keep enabled.txt next to Scripts. If your loader requires explicit activation, add Watchkeeper : 1 to its Mods\mods.txt once. Restart the game and load your world. Check Game connection for individual sources. Live position only confirms that your position is updating.
+If Game connection reports a loader error, check that UE4SS supports your game build. You can use Watchkeeper without mods while you troubleshoot.
 
 The bridge can send up to ten position and heading readings per second while moving. Resource, quest and inventory checks run about every two seconds when available. The bridge writes watchkeeper.json and watchkeeper-inventory.json under %LOCALAPPDATA%\Voyage\Saved. The viewer ignores stale readings and inventory from a different play session.
 
-To remove the bridge, close the game and remove only the Watchkeeper mod folder and its activation line if added. WatchkeeperAutoOpen is optional and starts the desktop edition from %LOCALAPPDATA%\Programs\Watchkeeper.
+UNINSTALL
+Close the game and Watchkeeper. In Windows Settings, open Apps, then Installed apps. Find Watchkeeper and choose Uninstall. Your saves and Watchkeeper settings stay on your PC. The shared UE4SS loader stays installed.
 
 DASHBOARD
 Open Chart and choose Overview if a location or quest is open. Auto switches the side panel as you play. Pick a view to hold it open, then select Auto to resume switching. Estimated views use position or movement when the game cannot confirm deck or helm status.

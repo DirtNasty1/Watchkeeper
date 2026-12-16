@@ -10,8 +10,16 @@ const viewer=fs.readFileSync(require.resolve('./updates.js'),'utf8');
 const repo='example/Watchkeeper';
 const row=(version,overrides={})=>({tag_name:'v'+version,draft:false,body:'Faster <b>maps</b> & storage',
  assets:[{name:'Watchkeeper-Windows-'+version+'.zip',state:'uploaded',digest:'sha256:'+'b'.repeat(64)}],...overrides});
-function app(fixed=repo){
- const fields={'#dialog':{open:false}},calls=[],memory={},source={version:'0.1.0-beta.1',repository:fixed};
+function withSetup(version){
+ const item=row(version);
+ item.assets.push({name:'Watchkeeper-Setup-'+version+'.exe',state:'uploaded',size:123,digest:'sha256:'+'c'.repeat(64)});
+ return item;
+}
+function app(fixed=repo,canInstall=false){
+ const close={disabled:false},fields={'#dialog':{open:false},'#dialogin button[data-action="close"]':close};
+ const button=fields['#checkUpdates']={innerHTML:'<i data-i="refresh"></i>Check for updates',title:'',
+  classList:{toggle(){}},setAttribute(name,value){this[name]=value}};
+ const calls=[],memory={},source={version:'0.1.0-beta.1',repository:fixed,canInstall};
  let markup='',reply=[row('0.1.0-beta.2')];
  const body={set innerHTML(text){
   markup=text;
@@ -22,13 +30,94 @@ function app(fixed=repo){
   WatchkeeperRelease:release,AbortSignal,
   fetch:async(path,init)=>{
    calls.push([path,init]);
+   if(path!=='/api/update-info'&&reply instanceof Error)throw reply;
    return {ok:true,json:async()=>path==='/api/update-info'?source:reply};
   }
  })({$:name=>fields[name],modal:()=>{fields['#dialog'].open=true;fields['#updateBody']=body},
   icon:()=>'',esc:s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;'),
   get:key=>memory[key],set:(key,value)=>{memory[key]=value}});
- return {api,fields,calls,memory,get html(){return markup},set reply(value){reply=value}};
+ return {api,fields,calls,memory,close,button,get html(){return markup},set reply(value){reply=value}};
 }
+const metadata='/api/updates?repo='+repo;
+function assertQuiet(ui){
+ assert.equal(ui.fields['#dialog'].open,false);
+ assert.equal(ui.html,'');
+ assert.equal(ui.api.installing,false);
+ assert.ok(ui.calls.every(([,init])=>(init.method||'GET')==='GET'));
+}
+test('Startup never contacts GitHub from browser, unbound or invalid builds, even with a saved repository',async()=>{
+ for(const [fixed,enabled] of [[repo,false],[repo,'true'],['',true],['../other',true],['https://example.invalid/owner/project',true]]){
+  const ui=app(fixed,enabled),initial=ui.button.innerHTML;
+  ui.memory.releaseRepo=repo;
+  await ui.api.startup();
+  assertQuiet(ui);
+  assert.equal(ui.button.innerHTML,initial);
+  assert.deepEqual(ui.calls.map(([path])=>path),['/api/update-info']);
+ }
+});
+test('Startup checks once, announces a newer release quietly and waits for an explicit install',async()=>{
+ for(const hashed of [true,false]){
+  const ui=app(repo,true),item=withSetup('0.2.0');
+  if(!hashed)delete item.assets[0].digest;
+  ui.reply=[item];
+  await ui.api.startup();
+  await ui.api.startup();
+  assertQuiet(ui);
+  assert.deepEqual(ui.calls.map(([path])=>path),['/api/update-info',metadata]);
+  assert.equal(ui.calls[1][1].headers['X-Watchkeeper-Check'],'1');
+  assert.match(ui.button.innerHTML,/Update available/);
+  await ui.api.install();
+  assert.equal(ui.calls.length,2);
+  ui.reply={error:'unavailable'};
+  await ui.api.open();
+  assert.equal(ui.calls.length,2);
+  assert.match(ui.html,/Update available.*v0\.2\.0/);
+  assert.match(ui.html,/Faster maps &amp; storage/);
+  assert.match(ui.html,/Download Setup/);
+  if(hashed)assert.match(ui.html,/data-action="installUpdate"/);
+  else assert.doesNotMatch(ui.html,/installUpdate/);
+  ui.reply={status:'restarting'};
+  await ui.api.install();
+  assert.equal(ui.calls.length,hashed?3:2);
+  if(hashed){
+   assert.equal(ui.calls[2][0],'/api/install-update?version=0.2.0');
+   assert.equal(ui.calls[2][1].method,'POST');
+  }
+ }
+});
+test('Opening Updates during startup shares the pending GitHub request and shows its result',async()=>{
+ const ui=app(repo,true);
+ let resolve;
+ ui.reply=new Promise(done=>resolve=done);
+ const startup=ui.api.startup();
+ await new Promise(done=>setImmediate(done));
+ assertQuiet(ui);
+ assert.equal(ui.calls.at(-1)[0],metadata);
+ const manual=ui.api.open();
+ resolve([row('0.2.0')]);
+ await Promise.all([startup,manual]);
+ assert.equal(ui.calls.filter(([path])=>path===metadata).length,1);
+ assert.ok(ui.calls.every(([path])=>path==='/api/update-info'||path===metadata));
+ assert.match(ui.html,/Faster maps &amp; storage/);
+ assert.match(ui.html,/data-action="installUpdate"/);
+});
+test('Failed startup checks and feeds with no newer Windows build stay quiet and allow a fresh manual check',async()=>{
+ for(const reply of [new Error('offline'),{error:'limit'},null,[],[row('0.1.0-beta.1')],[row('0.0.1')],
+  [row('0.2.0',{draft:true})],[row('0.2.0',{assets:[]})]]){
+  const ui=app(repo,true),initial=ui.button.innerHTML;
+  ui.reply=reply;
+  await ui.api.startup();
+  await ui.api.startup();
+  assertQuiet(ui);
+  assert.equal(ui.button.innerHTML,initial);
+  assert.deepEqual(ui.calls.map(([path])=>path),['/api/update-info',metadata]);
+  ui.reply=[row('0.3.0')];
+  await ui.api.open();
+  assert.equal(ui.calls.filter(([path])=>path===metadata).length,2);
+  assert.match(ui.html,/Update available.*v0\.3\.0/);
+  assert.match(ui.html,/data-action="installUpdate"/);
+ }
+});
 test('Explicit check reads the local build and offers a user-initiated ZIP and release page',async()=>{
  const ui=app();
  assert.equal(ui.calls.length,0);
@@ -41,7 +130,142 @@ test('Explicit check reads the local build and offers a user-initiated ZIP and r
  assert.ok(ui.html.includes('href="https://github.com/example/Watchkeeper/releases/download/v0.1.0-beta.2/Watchkeeper-Windows-0.1.0-beta.2.zip"'));
  assert.ok(ui.html.includes('href="https://github.com/example/Watchkeeper/releases/tag/v0.1.0-beta.2"'));
  assert.doesNotMatch(ui.html,/Change repository/);
+ assert.doesNotMatch(ui.html,/installUpdate/);
  assert.ok(ui.html.includes('b'.repeat(64)));
+});
+test('Manual updates and reconfiguration offer Setup without running it or enabling a downgrade',async()=>{
+ for(const version of ['0.2.0','0.1.0-beta.1']){
+  const ui=app(repo,true),item=withSetup(version);
+  if(version==='0.2.0')delete item.assets[0].digest;
+  ui.reply=[item];
+  await ui.api.open();
+  assert.match(ui.html,/Download Setup/);
+  assert.match(ui.html,/Close the game and Watchkeeper/);
+  assert.ok(ui.html.includes('href="https://github.com/'+repo+'/releases/download/v'+version+'/Watchkeeper-Setup-'+version+'.exe"'));
+  assert.ok(ui.html.includes('c'.repeat(64)));
+  assert.doesNotMatch(ui.html,/installUpdate|Windows ZIP|replace the app files|b{64}/);
+  if(version==='0.1.0-beta.1')assert.match(ui.html,/up to date.*live tracking/);
+  await ui.api.install();
+  assert.equal(ui.calls.length,2);
+ }
+ const ui=app(repo,true);
+ ui.reply=[withSetup('0.1.0-beta.1+other'),withSetup('0.0.9')];
+ await ui.api.open();
+ assert.doesNotMatch(ui.html,/href=|installUpdate/);
+});
+test('Setup stays a manual alternative alongside verified updates and after a write error',async()=>{
+ const ui=app(repo,true);
+ ui.reply=[withSetup('0.2.0')];
+ await ui.api.open();
+ assert.match(ui.html,/Download &amp; Install Update/);
+ assert.match(ui.html,/Download Setup/);
+ assert.doesNotMatch(ui.html,/Windows ZIP/);
+ ui.reply={error:'permission'};
+ await ui.api.install();
+ assert.equal(ui.calls.length,3);
+ assert.equal(ui.calls[2][0],'/api/install-update?version=0.2.0');
+ assert.equal(ui.calls[2][1].method,'POST');
+ assert.match(ui.html,/Download Setup/);
+ assert.doesNotMatch(ui.html,/installUpdate|Windows ZIP|app folder/);
+ ui.reply=[withSetup('0.2.0')];
+ await ui.api.check();
+ ui.reply={error:'verification'};
+ await ui.api.install();
+ assert.doesNotMatch(ui.html,/href=|installUpdate/);
+});
+test('Only an explicitly enabled, bound desktop with a newer hashed ZIP offers installation',async()=>{
+ const plain=row('0.2.0');
+ delete plain.assets[0].digest;
+ for(const [source,canInstall,releaseRow] of [
+  [repo,false,row('0.2.0')],[repo,'true',row('0.2.0')],['',true,row('0.2.0')],
+  [repo,true,plain],[repo,true,row('0.1.0-beta.1')],[repo,true,row('0.0.1')],
+  [repo,true,row('0.2.0',{draft:true})]
+ ]){
+  const ui=app(source,canInstall);
+  ui.reply=[releaseRow];
+  ui.memory.releaseRepo=repo;
+  await ui.api.open();
+  assert.doesNotMatch(ui.html,/installUpdate/);
+  if(releaseRow.tag_name==='v0.2.0'&&!releaseRow.draft){
+   assert.match(ui.html,/Download Windows ZIP/);
+   assert.match(ui.html,/View release/);
+  }
+  await ui.api.install();
+  assert.equal(ui.calls.length,2);
+ }
+});
+test('Explicit installation submits only the checked version, locks until restart and suppresses duplicate requests',async()=>{
+ const ui=app(repo,true);
+ ui.reply=[row('0.1.0-beta.3')];
+ await ui.api.open();
+ assert.match(ui.html,/Download &amp; Install Update/);
+ assert.match(ui.html,/data-action="installUpdate"/);
+ assert.match(ui.html,/Download Windows ZIP/);
+ assert.match(ui.html,/View release/);
+ assert.match(ui.html,/mod update/);
+ assert.equal(ui.calls.length,2);
+ assert.equal(ui.close.disabled,false);
+ let resolve;
+ ui.reply=new Promise(ok=>resolve=ok);
+ const first=ui.api.install();
+ const [url,init]=ui.calls.at(-1);
+ assert.equal(url,'/api/install-update?version=0.1.0-beta.3');
+ assert.equal(init.method,'POST');
+ assert.equal(init.headers['X-Watchkeeper-Install'],'1');
+ assert.equal(init.body,undefined);
+ assert.equal(init.cache,'no-store');
+ assert.equal(ui.api.installing,true);
+ assert.equal(ui.close.disabled,true);
+ assert.match(ui.html,/progress/);
+ assert.doesNotMatch(ui.html,/href=|installUpdate|data-action="close"/);
+ await ui.api.install();await ui.api.open();await ui.api.check();
+ assert.equal(ui.calls.length,3);
+ resolve({status:'restarting'});
+ await first;
+ assert.match(ui.html,/Restarting Watchkeeper/);
+ assert.equal(ui.api.installing,true);
+ await ui.api.install();assert.equal(ui.calls.length,3);
+});
+test('Cancellation restores the offer and errors release the dialog without reusing the install target',async()=>{
+ const ui=app(repo,true);
+ await ui.api.open();
+ ui.reply={error:'cancelled'};
+ await ui.api.install();
+ assert.equal(ui.close.disabled,false);
+ assert.equal(ui.api.installing,false);
+ assert.match(ui.html,/Installation cancelled/);
+ assert.match(ui.html,/installUpdate/);
+ for(const [error,message] of [
+  ['game',/Close The Last Caretaker/],['verification',/could not be verified/],
+  ['permission',/writable app folder/],['invalid',/no longer available/],
+  ['busy',/in progress/],['network',/download failed/],['timeout',/timed out/],
+  ['failed',/could not start/],['<img>',/could not start/]
+ ]){
+  ui.reply={error};
+  await ui.api.install();
+  assert.match(ui.html,message);
+  assert.doesNotMatch(ui.html,/installUpdate|<img>|Restarting Watchkeeper/);
+  assert.equal(ui.api.installing,false);
+  assert.equal(ui.close.disabled,false);
+  if(error==='permission')assert.match(ui.html,/Download Windows ZIP/);
+  else assert.match(ui.html,/Check again/);
+  const count=ui.calls.length;
+  await ui.api.install();
+  assert.equal(ui.calls.length,count);
+  ui.reply=[row('0.2.0')];
+  await ui.api.check();
+ }
+});
+test('A stale or dismissed update cannot submit an installation',async()=>{
+ const ui=app(repo,true);
+ await ui.api.open();
+ ui.fields['#dialog'].open=false;
+ await ui.api.install();assert.equal(ui.calls.length,2);
+ ui.fields['#dialog'].open=true;
+ ui.reply=[];
+ await ui.api.check();
+ await ui.api.install();assert.equal(ui.calls.length,3);
+ assert.doesNotMatch(ui.html,/installUpdate/);
 });
 test('Unconfigured builds check nothing remotely until a valid repository is provided',async()=>{
  const ui=app('');

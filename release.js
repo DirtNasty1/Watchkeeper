@@ -59,6 +59,13 @@
    .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g,'')
    .replace(/<[^<>]*>/g,'').replace(/[<>]/g,'').trim();
  }
+ // An empty checksum permits manual downloads. Invalid or missing assets return null.
+ function checksum(asset){
+  if(asset?.state!=='uploaded'||asset.size!==undefined&&(!Number.isSafeInteger(asset.size)||asset.size<=0))return null;
+  if(asset.digest==null)return '';
+  return typeof asset.digest==='string'&&/^sha256:[a-fA-F0-9]{64}$/.test(asset.digest)
+   ?asset.digest.slice(7).toLowerCase():null;
+ }
  function github(releases,repo){
   const source=requireRepo(repo);
   if(!Array.isArray(releases))throw new TypeError('Invalid GitHub releases response.');
@@ -70,12 +77,14 @@
    const {version}=parsed;
    if(best&&compare(version,best.version)<=0)continue;
    const name='Watchkeeper-Windows-'+version+'.zip';
-   const asset=release.assets.find(a=>a?.name===name);
-   if(asset?.state!=='uploaded'||asset.size!==undefined&&(!Number.isSafeInteger(asset.size)||asset.size<=0))continue;
-   const digest=asset.digest;
-   if(digest!=null&&(typeof digest!=='string'||!/^sha256:[a-fA-F0-9]{64}$/.test(digest)))continue;
+   const sha256=checksum(release.assets.find(a=>a?.name===name));
+   if(sha256===null)continue;
    // Neither a release's html_url nor its assets can redirect the viewer.
-   best={version,notes:notes(release.body),url:page(source,tag),sha256:digest?digest.slice(7).toLowerCase():''};
+   best={version,notes:notes(release.body),url:page(source,tag),sha256};
+   const setupName='Watchkeeper-Setup-'+version+'.exe';
+   const setup=release.assets.filter(a=>a?.name===setupName);
+   const hash=setup.length===1?checksum(setup[0]):null;
+   if(hash!==null)best.setup={url:prefix+source+'/releases/download/'+tag+'/'+setupName,sha256:hash};
   }
   return best;
  }

@@ -1,6 +1,12 @@
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const paths={
+ feedback:'M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2ZM7 9h10M7 13h6',
+ bug:'M6 13a6 6 0 0 1 12 0v2a6 6 0 0 1-12 0ZM9 8V6a3 3 0 1 1 6 0v2M6 12H2m20 0h-4M8 9 4 6m12 3 4-3M6 16l-4 3m16-3 4 3M12 13v8',
+ idea:'M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9ZM10 21h4M12 17v-6m-2-2 2 2 2-2',
+ copy:'M9 9h11v12H9zM5 15H3V3h11v2',
+ external:'M14 3h7v7M21 3 11 13M10 5H4v15h15v-6',
+ download:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
  refresh:'M3 10a9 9 0 0 1 15-5l3 3M21 3v5h-5M21 14a9 9 0 0 1-15 5l-3-3M3 21v-5h5',
  layout:'M3 4h18v16H3zM13 4v16m0-8h8',
  undo:'M9 5l-5 5 5 5M4 10h10a6 6 0 0 1 0 12h-1',
@@ -512,7 +518,7 @@ function pinning(value){
  $('[data-action=pin]').classList.toggle('on',adding);$('#map').style.cursor=adding?'crosshair':'grab';
 }
 function modal(title,content){
- closePop();$('#dialogin').innerHTML=`<div class="between"><h2>${title}</h2><button class="icon" aria-label="Close" data-action="close">${icon('close')}</button></div>${content}`;
+ closePop();$('#dialogin').innerHTML=`<div class="between"><h2 id="dialogTitle">${title}</h2><button class="icon" aria-label="Close" data-action="close">${icon('close')}</button></div>${content}`;
  if(!$('#dialog').open)$('#dialog').showModal();
 }
 function pinForm(pos){
@@ -535,13 +541,17 @@ function syncModal(){
  <button class="secondary gap" data-action="rescan">Refresh connection</button>`)
 }
 const updates=makeUpdateChecker({$,modal,icon,esc,get,set});
+const feedback=makeFeedback({$,modal,icon});
+$('#dialog').oncancel=e=>{if(updates.installing)e.preventDefault()};
 const actions={
+ feedback,
  updates:updates.open,checkAgain:updates.check,changeSource:updates.configure,
+ installUpdate:()=>{flushTrail();return updates.install()},
  showBoat:()=>{if(boat())chart.route(player(),boat())},
  alerts:alertMenu,testSound:audioAlert,nav:navMenu,history:()=>{$('#dialog').close();logFilter='trip';switchTab('book')},
  erase:()=>modal('Clear travel history?',`<p class="gap">This clears all recorded routes on this PC. Your game saves, pins and notes stay intact.</p><button class="secondary gap" data-action="eraseConfirm">Clear all routes</button>`),
  eraseConfirm:()=>{trail=[];dirtyHistory=true;flushTrail();$('#dialog').close();render()},
- full:async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{toast('Use F11 to change full screen mode.')}},sync:syncModal,close:()=>$('#dialog').close(),
+ full:async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{toast('Use F11 to change full screen mode.')}},sync:syncModal,close:()=>{if(!updates.installing)$('#dialog').close()},
  rescan:async()=>{cooldown=0;lastTag='';await poll();syncModal()},
  help:()=>modal('Chart controls',`<div class="commands gap2"><kbd>Drag</kbd>Pan the chart<kbd>Scroll</kbd>Zoom at the cursor<kbd>Right-click</kbd>Add a custom pin<kbd>/</kbd>Find a place or grid coordinate<kbd>F</kbd>Toggle player follow<kbd>Esc</kbd>Back to overview</div><hr><p>The Auto dashboard follows your activity. Aboard shows your backpack and ship storage when you leave the helm. Explore shows the way back to your boat. When deck contact is unknown, Watchkeeper estimates it from your position. Pick any view to keep it open.</p><p class="gap">Edit layout customizes the current view. Drag panels to move them or drag their bottom corners to resize. Arrow keys move the focused panel. Shift + arrows resize it. Use Panels to choose which ones appear. Reset then Save layout restores the original view.</p><p class="gap">Use the Player or Boat button to change navigation mode, rotate the chart and manage travel history. Auto uses the helm state when available, then estimates from movement. Heading follows the bow while steering. Course indicates movement when rotation is unavailable. Speed is shown in knots. ETA assumes a steady speed. Bearings are clockwise from north. Routes show straight-line distance, with approximate destinations. The shaded area comes from the explored grid in your save.</p><p class="gap">Select Alerts to change thresholds. Grid readings include connected storage. Boat readings come directly from the vessel. A saved reading covers the main tank or battery only. Pin a quest from its details to keep it on the chart.</p><p class="gap">Unofficial companion for The Last Caretaker. <a target="_blank" rel="noopener" href="https://thelastcaretakergame.org/guides/map-locations">Community location reference</a></p>`),
  back:overview,zoomIn:()=>chart.zoomAt(1.45),zoomOut:()=>chart.zoomAt(1/1.45),fit:()=>chart.fit(),
@@ -729,4 +739,6 @@ async function poll(){
  }
 }
 render();poll();setInterval(poll,1000);setInterval(pollPose,50);
+window.watchkeeperReady=true;
+if(window.location?.origin==='https://watchkeeper.invalid')void updates.startup();
 

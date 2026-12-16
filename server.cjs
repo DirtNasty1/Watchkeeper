@@ -150,6 +150,7 @@ function decode(slot){
 }
 const whitelist={'/':'index.html','/app.js':'app.js','/ports.js':'ports.js','/chart.js':'chart.js','/style.css':'style.css','/mark.svg':'mark.svg','/ship.svg':'ship.svg','/helm.js':'helm.js','/cargo.js':'cargo.js','/cargo.css':'cargo.css','/dashboard.js':'dashboard.js','/deck.js':'deck.js','/deck.css':'deck.css','/layout-grid.js':'layout-grid.js','/layout.js':'layout.js','/layout.css':'layout.css','/layout-panels.css':'layout-panels.css','/release.js':'release.js','/updates.js':'updates.js','/updates.css':'updates.css'};
 const releases=require('./release.js');
+for(const name of ['feedback-model.js','feedback.js','feedback.css'])whitelist['/'+name]=name;
 const updateInfo={version:require('./package.json').version,repository:releases.repository(env.WATCHKEEPER_REPOSITORY||'')};
 let checking=false;
 async function checkUpdates(repo,fetcher=fetch){

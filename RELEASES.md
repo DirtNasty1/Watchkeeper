@@ -1,10 +1,6 @@
 # Publishing a Watchkeeper update
 
-Use one public GitHub repository for every build. Each Windows app remembers the repository it came from. The same link works for every Discord announcement, including beta releases.
-
-    https://github.com/<owner>/<repo>/releases
-
-Replace both placeholders with the real GitHub names. A public release is visible to everyone, even if the link only goes to two testers. The `/latest` shortcut skips prereleases.
+Copy the exact tested release link from [Watchkeeper releases](https://github.com/DirtNasty1/Watchkeeper/releases) for Discord. A public release is visible to everyone, even if the link only goes to two testers. The `/latest` shortcut skips prereleases. A draft stays hidden from players.
 
 ## Set up GitHub for the first time
 
@@ -14,25 +10,69 @@ Replace both placeholders with the real GitHub names. A public release is visibl
 4. Review the changed files in GitHub Desktop. Enter a summary such as "Prepare first Watchkeeper beta" and click **Commit to main**. When ready to share the source with everyone, choose **Publish repository**, clear **Keep this code private**, confirm the account and name and publish. This makes the source public. The Windows release is a separate step.
 5. Open the project on GitHub and copy its address. You can paste that address into **Check for updates** on your own development copy. Select **Check and save**. An empty release list is normal at this point. Testers downloading a build from the workflow below will already have the correct address.
 
+## Receive player feedback
+
+Players can submit public reports to [Watchkeeper Issues](https://github.com/DirtNasty1/Watchkeeper/issues). Titles begin with `[Bug]` or `[Suggestion]`. On the repository page choose **Watch → Custom → Issues**, then apply the selection. In [notification settings](https://github.com/settings/notifications), enable email for watched repositories if you want email alerts. That delivery preference applies to other watched repositories too. Reports copied to Discord only arrive if the player sends the copy there.
+
 ## Make a draft
 
-1. Put the reviewed source at the root of the public repository, including `.github/workflows/release.yml`. Keep local settings, generated binaries, game files, profiles and saves out of Git. Enable GitHub Actions.
-2. For the first beta keep `0.1.0-beta.1`. For subsequent builds choose a higher version. For example, `npm.cmd version 0.1.0-beta.2 --no-git-tag-version --ignore-scripts` updates both package files. Use a fresh version for every published build.
-3. Update `release-notes.md` with the changes and any special installation steps. Include the tested game and loader versions when known. Commit the reviewed changes on the default branch.
+1. Review the source at the root of the public repository, including both workflows under `.github/workflows`. Keep local settings, generated binaries, game files, profiles and saves out of Git.
+2. Choose a version higher than every published build. For example, after `0.1.0-beta.2`, run `npm.cmd version 0.1.0-beta.3 --no-git-tag-version --ignore-scripts` to update both package files. Never reuse a published version.
+3. Update the version, tag link and Setup filename in the player guides and Discord post. Update `release-notes.md` with the Setup and ZIP filenames, changes and installation steps. Mention when players need to run Setup for a mod update and include the tested game and loader versions when known. Commit and push the reviewed changes to the default branch.
 4. On GitHub open **Actions**, choose **Draft Windows release**, click **Run workflow**, select the default branch and run it. Only the public repository's default branch is eligible. No personal token is required.
 5. Open **Releases** and inspect the draft after the run succeeds. The job targets the exact commit it tested, reads its version, creates a draft for `v<version>` and checks the prerelease box for beta versions. Pushing commits alone does not publish updates.
 
-The Windows job restores the locked packages, checks the WebView2 SDK, runs `npm.cmd test`, builds the app, verifies the embedded update address and version, then checks both ZIPs. It attaches only `Watchkeeper-Windows-<version>.zip`, `Watchkeeper-Source-<version>.zip` and `SHA256SUMS.txt`. If the job fails, inspect the log and any partial draft. Never publish a partial draft or replace a published tag.
+The Linux job builds `ooz-wasm` at `ebed82851988add824e092dc4db320c8fa39aaca` with Emscripten 3.1.48. It requires a byte-for-byte match with the WebAssembly in the locked npm package. The Windows job checks the WebView2 SDK, runs the tests, builds the app and installer, verifies the embedded repository and version, and checks the decoder archive against the Linux job's digest. The draft contains five files.
+
+- `Watchkeeper-Setup-<version>.exe` for players installing Watchkeeper or changing game options
+- `Watchkeeper-Windows-<version>.zip` for the built-in updater
+- `Watchkeeper-Source-<version>.zip` with the app, installer, mods and build scripts
+- `ooz-wasm-2.0.0-source.zip` with the unmodified decoder source, license, verification workflow and rebuild instructions
+- `SHA256SUMS.txt` listing the Setup EXE and all three ZIPs
+
+If the job fails, inspect its logs and any partial draft. Stop on a mismatch. Never publish a partial draft, skip the decoder check or replace a published tag. The standalone **Verify decoder source** workflow also offers a temporary Git history backup for developers. That backup is separate from the five release files.
 
 ## Review before clicking Publish
 
-- Check that the tag, commit, prerelease setting and notes match the intended update. Review both archives for personal data. Verify both ZIPs against `SHA256SUMS.txt` with `Get-FileHash -Algorithm SHA256 -Path .\Watchkeeper-*.zip`.
-- Keep the GPL text, credits, decoder license, Microsoft SDK license and applicable notices with the application. Review the redistribution terms for the specific SDK files. The WebView2 Runtime and UE4SS are installed separately.
-- **Verify and provide the decoder source before publishing a binary.** The generated source ZIP includes the Watchkeeper build scripts, but excludes the downloaded decoder. [THIRD_PARTY.md](THIRD_PARTY.md) identifies the embedded WebAssembly digest and a candidate upstream revision. Confirm the corresponding source for that exact `ooz-wasm` payload, including any patches and build instructions. Attach a reviewed source archive with those files, licenses and build information to the draft alongside the matching Watchkeeper source. Identify it in the release description. Keep all corresponding source available for each download. If the match is unresolved, leave the release in draft.
-- Test the extracted Windows ZIP on a clean Windows account with the WebView2 Runtime. Run `Watchkeeper.exe`, confirm **Check for updates** shows the intended repository and installed version, then check save reading, a saved layout and the optional live bridge. A draft is invisible to player update checks. Verify that replacing the previous build with the game and app closed preserves saved layouts.
-- Click **Publish release** when the review is complete. Open the releases link while signed out and verify the Windows asset is accessible. From an older build, use **Check for updates** to confirm the new version and Windows download appear. Share the same releases link on Discord.
+- Confirm the tag, commit, prerelease setting and release notes. Download all five files into a fresh folder. Review the packages for personal data. Compare `Get-FileHash -Algorithm SHA256 -Path .\*.exe,.\*.zip` with all four entries in `SHA256SUMS.txt` and with GitHub's digests.
+- Keep the GPL text, credits, decoder license, Microsoft SDK license and applicable notices with the app. Review the redistribution terms for the specific SDK files. The WebView2 Runtime and UE4SS are obtained separately.
+- Verify the decoder ZIP contains `REBUILD.md` and its module hash matches [THIRD_PARTY.md](THIRD_PARTY.md). Keep both source archives with every release.
+- On a clean Windows account, run the draft's Setup EXE. Verify the default installation needs no game mods, no folder selection and no manual copying. Check Start, the desktop shortcut option, **Launch Watchkeeper**, save reading and the installed version in **Check for updates**. A draft is invisible to other players' update checks.
+- Run Setup again to test changing options. On a test PC with a compatible game, verify Steam detection, an existing loader, importing the supported loader ZIP on a fresh installation, live readings and automatic launch. Check uninstall from Windows **Installed apps** and verify that saves, preferences and the shared loader remain. Reinstall and check the saved layout and pins.
 
-Checks are manual and include published betas. A release needs a valid version tag and an uploaded `Watchkeeper-Windows-<version>.zip` with that exact name. Players download the Windows ZIP and replace files with the game and viewer closed. Watchkeeper never runs the download.
+## Publish and test before sharing
+
+1. After reviewing the draft, click **Publish release**. Open the tag page signed out. Confirm **Assets** includes the Setup EXE and the listed checksums match the reviewed files.
+2. On a second PC, download the public Setup EXE and follow the Discord post below as a player would. Test save tracking first, then live tracking and automatic launch separately. Correct any differences in the instructions before sharing.
+3. If an older release is available, verify **Check for updates** offers the new release. On an older official build with startup checks, open the app from Start and then test launching it with the game. Confirm **Update available** appears without a popup or download. Click it to review the notes. Close the game, reopen Watchkeeper from Start if needed, then choose **Download & Install Update** and confirm. Check that the app restarts at the new version with layouts and pins intact. For a first release, keep this copy installed for the next update test.
+4. Once the public installer passes, confirm the tag link and filename below match the tested version. Post the guide in Watchkeeper's **#downloads** and pin it. For future releases, update that pin after testing. Keep the channel topic current.
+
+The official Windows app checks public GitHub releases once in the background on each startup, including when launched with the game. Manual checks use the same release list, including published betas. Custom builds and the Node.js viewer check manually only. Downloads and installation require confirmation.
+
+In-app installation requires a Windows build configured for `DirtNasty1/Watchkeeper`, a newer version tag, an uploaded `Watchkeeper-Windows-<version>.zip` with that exact name and a SHA-256 digest from GitHub. The maximum ZIP size for installation is 32 MiB. The desktop updater leaves optional mods alone. Use the current Setup EXE for mod updates and for players on `0.1.0-beta.1`.
+
+## Discord install guide after publication and testing
+
+```text
+**Install Watchkeeper for The Last Caretaker (Windows)**
+
+1. [Download Watchkeeper Setup for Windows](https://github.com/DirtNasty1/Watchkeeper/releases/download/v0.1.0-beta.2/Watchkeeper-Setup-0.1.0-beta.2.exe).
+2. Close the game and Watchkeeper. Run the downloaded file and click **Install**. The default setup tracks your saves without mods.
+3. Click **Launch Watchkeeper**, start the game and load your world. Next time, open Watchkeeper from Start or the desktop shortcut.
+
+**Want live tracking or automatic launch?**
+Back up your saves. In Setup, choose **Live tracking**, **Open Watchkeeper with the game**, or both. You can do this during installation or run Setup again later with the game and Watchkeeper closed.
+
+Setup looks for the game in Steam. If prompted, click **Get UE4SS** and download **UE4SS TLC v1.4** from Nexus Mods. Leave the ZIP unopened and return to Setup. If the filename doesn't appear, click **Choose loader ZIP** and select the download.
+
+Click **Install** or **Apply changes**. Load your world and click the status in the top right of Watchkeeper. **Connected** under **Live tracking** confirms the link.
+
+**Updates**  Watchkeeper checks quietly each time it opens. Click **Update available** at the bottom to read the notes. Close the game, reopen Watchkeeper from Start if needed, then choose **Download & Install Update** and confirm. You can also use **Check for updates** anytime.
+
+**Uninstall**  Close the game and Watchkeeper. Find Watchkeeper in Windows **Installed apps** and choose **Uninstall**. Your saves, settings and the shared UE4SS loader stay on your PC.
+
+Need help? Ask in #general. If Setup asks for WebView2, click **Get WebView2** for the Microsoft runtime.
+```
 
 ## Build a local candidate
 
@@ -46,4 +86,4 @@ $sdk = Join-Path $root 'Microsoft.Web.WebView2.1.0.2903.40'
 .\prepare-release.ps1 -Repository owner/repo -WebView2Sdk $sdk
 ```
 
-Candidates go to `dist\release`. The script checks the NuGet signature, package identity, SDK files and notices. For private testing only, a machine with Visual Studio's development DLLs can use `.\prepare-release.ps1 -Repository owner/repo -LocalTestOnly` after restoring dependencies. Those files go to `dist\local-test`. Never distribute that build.
+Local candidates go to `dist\release`. The script checks the NuGet signature, package identity, SDK files and notices. Use the hosted workflow for distribution so the decoder is rebuilt and its checked source ZIP and checksum are included. For private testing only, a machine with Visual Studio's development DLLs can use `.\prepare-release.ps1 -Repository owner/repo -LocalTestOnly` after restoring dependencies. Those files go to `dist\local-test`. Never distribute that build.
