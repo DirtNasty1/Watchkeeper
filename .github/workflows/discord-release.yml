@@ -1,0 +1,167 @@
+name: Watchkeeper Discord Updates
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag to announce'
+        required: true
+        default: 'v0.1.0-beta.8'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watchkeeper-discord
+  cancel-in-progress: false
+
+jobs:
+  notify-discord:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Update Discord channels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+          ANNOUNCEMENTS: ${{ secrets.DISCORD_ANNOUNCEMENTS_WEBHOOK }}
+          DOWNLOADS: ${{ secrets.DISCORD_DOWNLOADS_WEBHOOK }}
+          CHANGELOG: ${{ secrets.DISCORD_CHANGELOG_WEBHOOK }}
+          DOWNLOAD_MESSAGE_ID: ${{ vars.DISCORD_DOWNLOAD_MESSAGE_ID }}
+
+        run: |
+          python3 <<'PY'
+          import os
+          import json
+          import urllib.request
+          import urllib.parse
+
+          repo = os.environ["REPO"]
+          tag = os.environ["RELEASE_TAG"]
+
+          request = urllib.request.Request(
+              f"https://api.github.com/repos/{repo}/releases/tags/{urllib.parse.quote(tag, safe='')}",
+              headers={
+                  "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                  "Accept": "application/vnd.github+json"
+              }
+          )
+
+          with urllib.request.urlopen(request) as response:
+              release = json.load(response)
+
+          if release.get("draft"):
+              raise RuntimeError("Cannot announce a draft release.")
+
+          version = release["tag_name"]
+          release_url = release["html_url"]
+          notes = release.get("body") or "See GitHub for release details."
+          color = 16753920
+
+          installer = next(
+              (
+                  asset["browser_download_url"]
+                  for asset in release["assets"]
+                  if asset["name"].startswith("Watchkeeper-Setup-")
+                  and asset["name"].endswith(".exe")
+              ),
+              None
+          )
+
+          if not installer:
+              raise RuntimeError("Windows installer not found.")
+
+          def send(webhook, embed, message_id=None):
+              if not webhook:
+                  return
+
+              url = webhook.rstrip("/")
+              method = "POST"
+
+              if message_id:
+                  url += "/messages/" + message_id
+                  method = "PATCH"
+              else:
+                  url += "?wait=true"
+
+              payload = {
+                  "embeds": [embed],
+                  "allowed_mentions": {"parse": []}
+              }
+
+              request = urllib.request.Request(
+                  url,
+                  data=json.dumps(payload).encode(),
+                  headers={
+                      "Content-Type": "application/json",
+                      "User-Agent": "Watchkeeper-Release-Bot"
+                  },
+                  method=method
+              )
+
+              try:
+                  with urllib.request.urlopen(request) as response:
+                      result = response.read()
+                      return json.loads(result) if result else {}
+              except Exception:
+                  raise RuntimeError("Discord webhook request failed.") from None
+
+          download_embed = {
+              "title": "Watchkeeper - Latest Download",
+              "description": (
+                  f"**Current version:** {version}\n"
+                  "**Platform:** Windows\n\n"
+                  f"[Download Windows Installer]({installer})\n\n"
+                  f"[View GitHub Release]({release_url})\n\n"
+                  "Existing users can update directly through Watchkeeper."
+              ),
+              "color": color,
+              "footer": {
+                  "text": "Watchkeeper | The Last Caretaker"
+              }
+          }
+
+          announcement_embed = {
+              "title": f"Watchkeeper {version} Released!",
+              "description": (
+                  notes[:3300] +
+                  f"\n\n[Download Windows Installer]({installer})"
+                  f"\n[Full Release Details]({release_url})"
+              ),
+              "color": color,
+              "footer": {
+                  "text": "Watchkeeper | Automatic Release Announcement"
+              }
+          }
+
+          changelog_embed = {
+              "title": f"Changelog - {version}",
+              "description": notes[:3700],
+              "url": release_url,
+              "color": color
+          }
+
+          result = send(
+              os.environ["DOWNLOADS"],
+              download_embed,
+              os.environ.get("DOWNLOAD_MESSAGE_ID")
+          )
+
+          if not os.environ.get("DOWNLOAD_MESSAGE_ID") and result:
+              print("DOWNLOAD MESSAGE ID:", result["id"])
+
+          send(
+              os.environ["ANNOUNCEMENTS"],
+              announcement_embed
+          )
+
+          send(
+              os.environ["CHANGELOG"],
+              changelog_embed
+          )
+
+          print("Discord release updates completed.")
+          PY
