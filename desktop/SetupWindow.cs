@@ -10,7 +10,6 @@ using System.Windows.Media;
 using Microsoft.Win32;
 
 internal sealed class SetupWindow : Window {
-    const string LoaderPage = "https://www.nexusmods.com/thelastcaretaker/mods/4?tab=files";
     const string RuntimePage = "https://developer.microsoft.com/microsoft-edge/webview2/";
     static readonly SolidColorBrush Navy = Ink(9,26,36), Panel = Ink(16,38,51), Line = Ink(45,70,83);
     static readonly SolidColorBrush Light = Ink(243,250,252), Muted = Ink(187,207,216), Orange = Ink(255,100,31);
@@ -20,18 +19,17 @@ internal sealed class SetupWindow : Window {
     readonly CheckBox shortcut = Option("Create a desktop shortcut");
     readonly CheckBox live = Option("Live tracking");
     readonly CheckBox autoOpen = Option("Open Watchkeeper with the game");
-    readonly TextBlock gameStatus = Note(""), archive = Note(""), notice = Note("");
-    readonly TextBlock loaderNote = Note("",8);
-    readonly Button getLoader;
+    readonly TextBlock gameStatus = Note(""), notice = Note("");
+    readonly CheckBox installLoader = Option("Install UE4SS 4.0.0 with Watchkeeper");
+    readonly Button skipLoader = ActionButton("Continue without UE4SS");
     readonly Button chooseGame = ActionButton("Choose game file");
     readonly Button primary = ActionButton("", true), cancel = ActionButton("Cancel");
     readonly ProgressBar progress = new ProgressBar { Height=4, Foreground=Orange, Background=Line };
-    string bin, loaderZip;
+    string bin, offeredBin;
     bool busy, done;
 
     internal SetupWindow(bool uninstall) {
         this.uninstall = uninstall;
-        getLoader = LinkButton("Get UE4SS",LoaderPage);
         existing = SetupEngine.IsInstalled;
         Title = uninstall ? "Uninstall Watchkeeper" : "Watchkeeper Setup";
 #if SETUP_LOCAL
@@ -123,7 +121,7 @@ internal sealed class SetupWindow : Window {
         setup.Children.Add(Heading(existing ? "Change your installation" : "Install for your Windows account"));
         setup.Children.Add(Note(existing
             ? "Setup will refresh the app and apply your choices. Your layouts and pins stay in place."
-            : "Open Watchkeeper from the Start menu. It follows your game saves without any mods."));
+            : "Open Watchkeeper from the Start menu. You can install it without mods or an existing save."));
         shortcut.IsChecked=!existing || SetupEngine.HasDesktopShortcut;
         setup.Children.Add(shortcut);
         setup.Children.Add(new Border { Height=1, Background=Line, Margin=new Thickness(0,20,0,16) });
@@ -140,26 +138,18 @@ internal sealed class SetupWindow : Window {
         mods.Children.Add(gameStatus);
         chooseGame.Click += (s,e) => PickGame();
         mods.Children.Add(chooseGame);
+        mods.Children.Add(Note("Close the game and back up any existing saves before installing mods.",10));
         mods.Children.Add(loader);
-        loader.Children.Add(loaderNote);
-        var links=new WrapPanel();
-        links.Children.Add(getLoader);
-        var pick=ActionButton("Choose loader ZIP");
-        pick.Click += (s,e) => {
-            var dialog=new OpenFileDialog { Title="Choose the UE4SS TLC v1.4 download", Filter="ZIP archives (*.zip)|*.zip" };
-            if(dialog.ShowDialog(this)!=true)return;
-            if(!SetupGame.SupportedDownload(dialog.FileName)) {
-                Alert("Setup needs the original UE4SS TLC v1.4 ZIP from Nexus Mods. Check the download and try again.");
-                return;
-            }
-            loaderZip=dialog.FileName;
+        loader.Children.Add(installLoader);
+        loader.Children.Add(Note("Setup includes this mod loader. It stays in your game folder if you uninstall Watchkeeper. Skip it to use save tracking only.",3,24));
+        installLoader.Click += (s,e) => { Alert(null); RefreshMods(); };
+        skipLoader.Click += (s,e) => {
+            live.IsChecked=autoOpen.IsChecked=false;
             Alert(null);
             RefreshMods();
+            primary.Focus();
         };
-        links.Children.Add(pick);
-        loader.Children.Add(links);
-        loader.Children.Add(archive);
-        mods.Children.Add(Note("Close the game and back up your saves before installing mods.",10));
+        loader.Children.Add(skipLoader);
         bin=(existing ? SetupEngine.KnownGame : null) ?? SetupGame.Detect();
         RefreshMods();
     }
@@ -181,29 +171,20 @@ internal sealed class SetupWindow : Window {
 
     void RefreshMods() {
         bool wanted=live.IsChecked==true || autoOpen.IsChecked==true;
-        bool found=!String.IsNullOrEmpty(bin) && SetupGame.IsGame(bin);
+        bool found=wanted && SetupGame.IsGame(bin);
         bool missing=found && !SetupGame.HasLoader(bin);
         string conflict=missing ? SetupGame.LoaderIssue(bin) : null;
         bool needsLoader=missing && conflict==null;
-        if(wanted && needsLoader) {
-            if(!File.Exists(loaderZip)) {
-                var home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-                loaderZip=SetupGame.FindDownload(Path.Combine(home,"Downloads"));
-            }
-            loaderNote.Text=(loaderZip==null
-                ? "Get UE4SS TLC v1.4 from Nexus Mods and return here. Setup checks Downloads for the ZIP. You can also choose it below."
-                : "Setup will install UE4SS TLC v1.4 from the ZIP below.")+
-                " The shared loader stays installed if you remove Watchkeeper.";
-            getLoader.Visibility=loaderZip==null ? Visibility.Visible : Visibility.Collapsed;
-            archive.Text=loaderZip==null ? "" : Path.GetFileName(loaderZip);
-            archive.Visibility=loaderZip==null ? Visibility.Collapsed : Visibility.Visible;
-        }
+        // Consent applies only to the current game folder while its loader is missing.
+        if(!needsLoader || !SetupEngine.Same(offeredBin,bin))installLoader.IsChecked=false;
+        offeredBin=needsLoader ? bin : null;
         mods.Visibility=wanted ? Visibility.Visible : Visibility.Collapsed;
         chooseGame.Visibility=found ? Visibility.Collapsed : Visibility.Visible;
         loader.Visibility=needsLoader ? Visibility.Visible : Visibility.Collapsed;
         gameStatus.Text=conflict ?? (!found ? "Setup couldn't find The Last Caretaker. Choose the game file or leave both game features off."
-            : needsLoader ? "Game found. These features need the UE4SS mod loader." : "The Last Caretaker and UE4SS were found.");
-        primary.IsEnabled=!wanted || (found && conflict==null && (!needsLoader || loaderZip!=null));
+            : needsLoader ? "UE4SS is missing. Live tracking and automatic launch both require it."
+            : "The Last Caretaker and UE4SS were found. Setup will keep your existing loader.");
+        primary.IsEnabled=!wanted || (found && conflict==null && (!needsLoader || installLoader.IsChecked==true));
     }
 
     void RefreshRuntime() {
@@ -214,8 +195,13 @@ internal sealed class SetupWindow : Window {
 
     async void Apply() {
         if(busy || done)return;
+        if(!uninstall) {
+            RefreshMods();
+            if(!primary.IsEnabled)return;
+        }
         bool desktop=shortcut.IsChecked==true, track=live.IsChecked==true, start=autoOpen.IsChecked==true;
-        string zip=loader.Visibility==Visibility.Visible && (track || start) ? loaderZip : null;
+        bool allowLoader=offeredBin!=null && installLoader.IsChecked==true;
+        string gameFolder=bin;
         busy=true;
         Alert(null);
         primary.IsEnabled=cancel.IsEnabled=setup.IsEnabled=runtime.IsEnabled=false;
@@ -224,13 +210,13 @@ internal sealed class SetupWindow : Window {
         progress.Visibility=Visibility.Visible;
         try {
             string warning=await Task.Run(() => uninstall ? SetupEngine.Uninstall() :
-                SetupEngine.Install(desktop,track,start,bin,zip));
+                SetupEngine.Install(desktop,track,start,gameFolder,allowLoader));
             done=true;
             setup.Visibility=Visibility.Collapsed;
             completion.Children.Add(Heading(uninstall ? "Watchkeeper was removed" : "Watchkeeper is installed"));
             if(!uninstall)completion.Children.Add(Note(track
-                ? "Load your world and click the status at the top right of Watchkeeper. Look for Connected under Live tracking."
-                : "Load your world. Watchkeeper will refresh when the game saves."));
+                ? "Start a new game or load a world. Click the status at the top right of Watchkeeper and look for Connected under Live tracking."
+                : "Start a new game or load a world. Watchkeeper will pick up your first save and refresh each time the game saves."));
             cancel.Content="Finish";
             primary.Content="Launch Watchkeeper";
             if(uninstall)primary.Visibility=Visibility.Collapsed;
@@ -245,6 +231,7 @@ internal sealed class SetupWindow : Window {
             primary.IsEnabled=cancel.IsEnabled=setup.IsEnabled=runtime.IsEnabled=true;
             busy=false;
             if(done)cancel.Focus();
+            else if(!uninstall)RefreshMods();
         }
     }
 

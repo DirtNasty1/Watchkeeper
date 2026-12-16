@@ -57,7 +57,7 @@ internal static class TestSetup {
         File.WriteAllText(list,"Other : 1");
         File.WriteAllText(other,"keep");
 
-        SetupEngine.Install(true,false,false,null,null);
+        SetupEngine.Install(true,false,false,null,false);
         State(true,true,false,false);
         var files=SetupEngine.Payload();
         foreach(var item in files.Where(f=>f.Key.StartsWith("Watchkeeper/",StringComparison.Ordinal))) {
@@ -70,7 +70,7 @@ internal static class TestSetup {
         File.WriteAllText(note,"leave this");
         SetupShell.FailRegistration=true;
         bool failed=false;
-        try { SetupEngine.Install(false,true,true,bin,null); }
+        try { SetupEngine.Install(false,true,true,bin,false); }
         catch(IOException e) when (e.Message=="Test registration failure") { failed=true; }
         finally { SetupShell.FailRegistration=false; }
         Check(failed && File.ReadAllBytes(receipt).SequenceEqual(before),"rollback of failed repair");
@@ -78,13 +78,16 @@ internal static class TestSetup {
         Mod(bin,"Watchkeeper",false);
         Mod(bin,"WatchkeeperAutoOpen",false);
 
-        SetupEngine.Install(false,true,true,bin,null);
+        SetupEngine.Install(false,true,true,bin,false);
         State(true,false,true,true);
         Check(SetupEngine.KnownGame==bin,"remembered game");
         Mod(bin,"Watchkeeper",true);
         Mod(bin,"WatchkeeperAutoOpen",true);
-        SetupEngine.Install(true,true,false,bin,null);
+        // Stale consent must never replace a loader that appeared since detection.
+        SetupEngine.Install(true,true,false,bin,true);
         State(true,true,true,false);
+        Check(File.ReadAllText(Path.Combine(bin,"dwmapi.dll"))=="existing" &&
+            File.ReadAllText(Path.Combine(bin,@"ue4ss\UE4SS.dll"))=="existing","replaced existing loader");
         Mod(bin,"Watchkeeper",true);
         Mod(bin,"WatchkeeperAutoOpen",false);
         var script=Path.Combine(mods,@"Watchkeeper\Scripts\main.lua");
@@ -101,36 +104,76 @@ internal static class TestSetup {
         Directory.CreateDirectory(SetupEngine.TestRoot);
         var desktop=Path.GetDirectoryName(SetupShell.PathFor(true));
         File.WriteAllText(desktop,"unavailable");
-        Check(SetupEngine.Install(true,false,false,null,null).Contains("desktop"),"unavailable desktop warning");
+        Check(SetupEngine.Install(true,false,false,null,false).Contains("desktop"),"unavailable desktop warning");
         State(true,false,false,false);
         SetupEngine.Uninstall();
         State(false,false,false,false);
         Check(File.ReadAllText(desktop)=="unavailable","unavailable desktop preserved");
         Console.WriteLine("Start menu fallback with an unavailable desktop passed.");
     }
-    static void Import(string zip) {
+    static void CleanGame(string bin) {
+        Check(Directory.EnumerateFileSystemEntries(bin).Count()==1 && SetupGame.IsGame(bin),
+            "game files changed without a completed opt-in");
+    }
+    static void LoaderConsent() {
+        TestSetupGame.Rejected(()=>SetupEngine.Install(false,true,false,null,true),"game file");
+        State(false,false,false,false);
         var bin=Game("clean");
-        var downloads=Directory.CreateDirectory(Path.Combine(SetupEngine.TestRoot,"Downloads")).FullName;
-        var archive=Path.Combine(downloads,"UE4SS TLC v1.4.zip");
-        File.Copy(zip,archive);
-        var detected=SetupGame.FindDownload(downloads);
-        Check(detected==archive,"automatic loader ZIP selection");
-        var loader=SetupGame.ReadLoader(detected,bin);
-        SetupEngine.Install(false,true,true,bin,detected);
+        // The desktop app should work on a fresh account with no saves or
+        // downloaded ZIP, even if the player has deselected both game options.
+        SetupEngine.Install(false,false,false,bin,true);
+        State(true,false,false,false);
+        CleanGame(bin);
+        Check(SetupEngine.KnownGame==null,"app-only installation remembered the game");
+        TestSetupGame.Rejected(()=>SetupEngine.Install(false,true,false,bin,false),"Allow");
+        TestSetupGame.Rejected(()=>SetupEngine.Install(false,false,true,bin,false),"Allow");
+        State(true,false,false,false);
+        CleanGame(bin);
+        var proxy=Path.Combine(bin,"dwmapi.dll");
+        File.WriteAllText(proxy,"other loader");
+        TestSetupGame.Rejected(()=>SetupEngine.Install(false,true,true,bin,true),"overwrite");
+        Check(File.ReadAllText(proxy)=="other loader" && !Directory.Exists(Path.Combine(bin,"ue4ss")),
+            "changed conflicting loader");
+        State(true,false,false,false);
+        SetupEngine.Uninstall();
+        State(false,false,false,false);
+        Console.WriteLine("Optional UE4SS consent, desktop-only installation and conflict handling passed.");
+    }
+    static void BundledInstall() {
+        var bin=Game("clean");
+        // Force a failure after writing both the new loader and the app. A
+        // retry must still see a clean, unmodified game directory.
+        SetupShell.FailRegistration=true;
+        try {
+            TestSetupGame.Rejected(()=>SetupEngine.Install(true,true,true,bin,true),"Test registration failure");
+        } finally {SetupShell.FailRegistration=false;}
+        State(false,false,false,false);
+        CleanGame(bin);
+
+        var loader=SetupGame.ReadLoader(bin);
+        SetupEngine.Install(false,true,true,bin,true);
         State(true,false,true,true);
         Mod(bin,"Watchkeeper",true);
         Mod(bin,"WatchkeeperAutoOpen",true);
-        Check(SetupGame.HasLoader(bin),"imported loader");
+        Check(SetupGame.HasLoader(bin),"bundled loader");
+        foreach(var file in loader)
+            Check(File.ReadAllBytes(Path.Combine(bin,file.Key)).SequenceEqual(file.Value),"installed "+file.Key);
+        Check(!Directory.EnumerateFiles(SetupEngine.TestRoot,"*.sav",SearchOption.AllDirectories).Any(),
+            "created a game save");
+        SetupEngine.Install(false,false,true,bin,false);
+        State(true,false,false,true);
+        Mod(bin,"Watchkeeper",false);
+        Mod(bin,"WatchkeeperAutoOpen",true);
         SetupEngine.Uninstall();
         State(false,false,false,false);
         Mod(bin,"Watchkeeper",false);
         Mod(bin,"WatchkeeperAutoOpen",false);
         foreach(var file in loader)
             Check(File.ReadAllBytes(Path.Combine(bin,file.Key)).SequenceEqual(file.Value),"retained "+file.Key);
-        Console.WriteLine("Player-supplied loader import and retention passed.");
+        Console.WriteLine("Bundled loader installation without saves, rollback, reuse and retention passed.");
     }
     [STAThread]
-    static int Main(string[] args) {
+    static int Main() {
         string parent=Path.GetFullPath(Path.GetTempPath()).TrimEnd('\\');
         string name=Path.GetRandomFileName();
         string temp=Path.Combine(parent,name);
@@ -145,10 +188,10 @@ internal static class TestSetup {
             ExistingLoader();
             SetupEngine.TestRoot=Path.Combine(temp,"restricted");
             DesktopUnavailable();
-            if(args.Length==1) {
-                SetupEngine.TestRoot=Path.Combine(temp,"zip");
-                Import(args[0]);
-            }
+            SetupEngine.TestRoot=Path.Combine(temp,"consent");
+            LoaderConsent();
+            SetupEngine.TestRoot=Path.Combine(temp,"bundled");
+            BundledInstall();
             Check(!Directory.EnumerateFiles(temp,".wk-*",SearchOption.AllDirectories).Any(),"leftover transaction files");
             return 0;
         } catch(Exception ex) {

@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Reflection;
 using System.Security;
 using System.Security.Cryptography;
 using System.Text;
@@ -14,8 +15,9 @@ internal static class SetupGame {
     const string GameExe = "VoyageSteam-Win64-Shipping.exe";
     const string Binaries = @"Voyage\Binaries\Win64";
     const string Helpers = @"ue4ss\Mods\shared\UEHelpers\UEHelpers.lua";
-    const string LoaderDigest = "C7E7259BCCA667C5710D35D9AAB1A320210F981BD7E080888CB41C54441F8C66";
-    const string WrongZip = "Choose the original UE4SS TLC for Beta7 4 v1.4 ZIP from Nexus Mods. Generic or changed archives cannot be used.";
+    // Original upstream UE4SS_v4.0.0.zip. No player download or mod pack is needed.
+    const string LoaderDigest = "251AD0D1381A241750E036F5918CBF2B5D7EC58EBC608CB2DD09D459D0C81E45";
+    const string WrongZip = "Setup couldn't verify the bundled UE4SS files. Download Watchkeeper Setup again or install without game integration.";
     const string Conflict = "Setup found existing UE4SS files and won't overwrite them. Repair the existing loader or continue without game integration.";
 
     static bool PathError(Exception e) {
@@ -136,58 +138,53 @@ internal static class SetupGame {
             throw new IOException(mod+" is disabled in UE4SS. Enable it in your mod manager or leave that option off. Setup won't change mods.txt.");
     }
 
-    static bool IsSupportedArchive(Stream input) {
-        if(input.Length!=8524045)return false;
-        using(var sha=SHA256.Create())
-            return BitConverter.ToString(sha.ComputeHash(input)).Replace("-","")==LoaderDigest;
+    static Stream OpenLoader() {
+        return Assembly.GetExecutingAssembly().GetManifestResourceStream("Watchkeeper.UE4SS.zip");
     }
-    internal static bool SupportedDownload(string path) {
-        try {
-            if(!Local(path) || !PlainFile(path))return false;
-            using(var file=File.OpenRead(path))return IsSupportedArchive(file);
-        } catch(Exception ex) when(PathError(ex)) {return false;}
+    internal static void VerifyLoader() {
+        using (var input = OpenLoader()) VerifyLoader(input);
     }
-    // Only look for named UE4SS downloads when the player wants a game
-    // feature and there is no existing loader. Never open nested folders.
-    internal static string FindDownload(string downloads) {
-        try {
-            if(!Local(downloads) || !PlainDirectory(downloads))return null;
-            foreach(var path in Directory.EnumerateFiles(downloads,"UE4SS*.zip",SearchOption.TopDirectoryOnly)) {
-                if(SupportedDownload(path))return path;
-            }
-        } catch(Exception ex) when(PathError(ex)) {}
-        return null;
+    static void VerifyLoader(Stream input) {
+        if (input==null || !input.CanRead || !input.CanSeek || input.Length!=8758673)
+            throw new InvalidDataException(WrongZip);
+        input.Position = 0;
+        using (var sha = SHA256.Create()) {
+            if (BitConverter.ToString(sha.ComputeHash(input)).Replace("-","")!=LoaderDigest)
+                throw new InvalidDataException(WrongZip);
+        }
+        input.Position = 0;
+    }
+    internal static Dictionary<string,byte[]> ReadLoader(string bin) {
+        using (var input = OpenLoader()) return ReadLoader(input,bin);
     }
 
-    // Only the pinned, player-supplied TLC package. Hash the same open stream
-    // before reading its directory, and never use an archive path as a target.
-    internal static Dictionary<string,byte[]> ReadLoader(string file,string bin) {
+    // Verify the entire embedded release before opening it. Only the fixed paths
+    // below may be installed. Additional upstream example mods are excluded.
+    internal static Dictionary<string,byte[]> ReadLoader(Stream input,string bin) {
         if (!IsGame(bin)) throw new IOException("The Last Caretaker was not found. Install it in Steam first.");
         if (LoaderFilesPresent(bin)) throw new IOException(Conflict);
-        if (!Local(file) || !PlainFile(file)) throw new InvalidDataException(WrongZip);
+        VerifyLoader(input);
         var files = new Dictionary<string,byte[]>(StringComparer.OrdinalIgnoreCase);
-        using (var input = File.OpenRead(file)) {
-            if(!IsSupportedArchive(input))throw new InvalidDataException(WrongZip);
-            input.Position = 0;
-            using (var zip = new ZipArchive(input,ZipArchiveMode.Read)) {
-                foreach (var name in new[]{@"ue4ss\LICENSE",@"ue4ss\UE4SS.dll",@"ue4ss\UE4SS-settings.ini",
-                        @"ue4ss\UE4SS_SDK_Backends\UE4SS.json",Helpers,"dwmapi.dll"}) {
-                    var entry = zip.GetEntry(name.Replace('\\','/'));
-                    if (entry==null || entry.Length>24*1024*1024) throw new InvalidDataException(WrongZip);
-                    using (var stream = entry.Open())
-                    using (var memory = new MemoryStream((int)entry.Length)) {
-                        stream.CopyTo(memory);
-                        if (memory.Length!=entry.Length) throw new InvalidDataException(WrongZip);
-                        files.Add(name,memory.ToArray());
-                    }
+        using (var zip = new ZipArchive(input,ZipArchiveMode.Read,true)) {
+            foreach (var name in new[]{@"ue4ss\LICENSE",@"ue4ss\UE4SS.dll",@"ue4ss\UE4SS-settings.ini",
+                    @"ue4ss\UE4SS_SDK_Backends\UE4SS.json",Helpers,"dwmapi.dll"}) {
+                var entry = zip.GetEntry(name.Replace('\\','/'));
+                if (entry==null || entry.Length<=0 || entry.Length>24*1024*1024) throw new InvalidDataException(WrongZip);
+                using (var stream = entry.Open())
+                using (var memory = new MemoryStream((int)entry.Length)) {
+                    stream.CopyTo(memory);
+                    if (memory.Length!=entry.Length) throw new InvalidDataException(WrongZip);
+                    files.Add(name,memory.ToArray());
                 }
             }
         }
-        // Match the tested loader's quiet startup. Use enabled.txt on our mods
-        // and never import the ZIP's unrelated default mod activation list.
+        // Match the tested TLC settings for UE 5.8. The upstream release already
+        // starts with its consoles off. Keep activation local to each mod.
         const string ini = @"ue4ss\UE4SS-settings.ini";
         string settings = Encoding.UTF8.GetString(files[ini]);
-        settings = Regex.Replace(settings,@"(?m)^(ConsoleEnabled|GuiConsoleEnabled|GuiConsoleVisible) = 1(?=\r?$)","$1 = 0");
+        settings = Regex.Replace(settings,@"(?m)^MajorVersion = (?=\r?$)","MajorVersion = 5");
+        settings = Regex.Replace(settings,@"(?m)^MinorVersion = (?=\r?$)","MinorVersion = 8");
+        settings = Regex.Replace(settings,@"(?m)^bUseUObjectArrayCache = false(?=\r?$)","bUseUObjectArrayCache = true");
         files[ini] = Encoding.UTF8.GetBytes(settings);
         files.Add(@"ue4ss\Mods\mods.txt",Encoding.ASCII.GetBytes("; Mods with enabled.txt start automatically.\r\n"));
         return files;

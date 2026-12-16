@@ -3,6 +3,7 @@
 #if UPDATE_SWAP_TEST
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Web.Script.Serialization;
@@ -23,6 +24,14 @@ internal static class TestInstall {
     static int Main(string[] args) {
         string version=args[1], previous="0.0.0-0";
         var data=File.ReadAllBytes(args[0]);
+        // Shared loader installation belongs to Setup, never to a routine update.
+        using(var archive=new ZipArchive(new MemoryStream(data,false),ZipArchiveMode.Read))
+            foreach(var entry in archive.Entries) {
+                string name=entry.FullName.Replace('\\','/').ToLowerInvariant();
+                Check(!name.EndsWith(".zip") && !name.EndsWith("dwmapi.dll") &&
+                    !name.EndsWith("ue4ss.dll") && !("/"+name).Contains("/ue4ss/"),
+                    "Unexpected game loader in updater package: "+entry.FullName);
+            }
         string hash;
         using(var sha=SHA256.Create())hash=BitConverter.ToString(sha.ComputeHash(data)).Replace("-","").ToLowerInvariant();
         var candidate=new {

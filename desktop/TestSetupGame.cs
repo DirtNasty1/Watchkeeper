@@ -1,18 +1,49 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 
 internal static class TestSetupGame {
     static void Check(bool ok,string label) {
         if (!ok) throw new Exception("Game setup test failed: "+label);
     }
-    static void Rejected(Action run,string expected) {
+    internal static void Rejected(Action run,string expected) {
         try { run(); }
         catch (Exception ex) when (ex is IOException || ex is InvalidDataException) {
             Check(ex.Message.Contains(expected),ex.Message);
             return;
         }
         throw new Exception("Expected rejection: "+expected);
+    }
+    static void BundledPackage(string bin) {
+        SetupGame.VerifyLoader();
+        Rejected(()=>SetupGame.ReadLoader(null,bin),"bundled UE4SS");
+        using (var empty = new MemoryStream())
+            Rejected(()=>SetupGame.ReadLoader(empty,bin),"bundled UE4SS");
+        using (var archive = typeof(TestSetupGame).Assembly.GetManifestResourceStream("Watchkeeper.UE4SS.zip"))
+        using (var changed = new MemoryStream()) {
+            Check(archive!=null,"missing UE4SS test resource");
+            archive.CopyTo(changed);
+            // A one-byte change preserves the length and ZIP directory.
+            changed.GetBuffer()[changed.Length/2]^=1;
+            changed.Position=0;
+            Rejected(()=>SetupGame.ReadLoader(changed,bin),"bundled UE4SS");
+        }
+        var package=SetupGame.ReadLoader(bin);
+        var required=new[]{"dwmapi.dll",@"ue4ss\UE4SS.dll",@"ue4ss\UE4SS-settings.ini",
+            @"ue4ss\LICENSE",@"ue4ss\UE4SS_SDK_Backends\UE4SS.json",
+            @"ue4ss\Mods\shared\UEHelpers\UEHelpers.lua",@"ue4ss\Mods\mods.txt"};
+        Check(package.Count==required.Length,"unexpected bundled files");
+        foreach(var key in required)
+            Check(package.ContainsKey(key) && package[key].Length>0,"missing "+key);
+        Check(Encoding.UTF8.GetString(package[@"ue4ss\LICENSE"]).Contains("MIT License"),"license notice");
+        // Match the quiet settings used in the tested TLC v1.4 installation.
+        using(var sha=SHA256.Create())
+            Check(BitConverter.ToString(sha.ComputeHash(package[@"ue4ss\UE4SS-settings.ini"])).Replace("-","")==
+                "8B0D9E83EE17D82DF90B2B0D06C09915DFD5AC498394E49B20AA510A73EB3301","TLC configuration");
+        Check(!Directory.Exists(Path.Combine(bin,"ue4ss")) && !File.Exists(Path.Combine(bin,"dwmapi.dll")),
+            "inspecting the bundle wrote to the game");
     }
     internal static void Run(string temp) {
         string root = Path.Combine(temp,"setup-game"), steam = Path.Combine(root,"Steam");
@@ -33,15 +64,11 @@ internal static class TestSetupGame {
         Check(SetupGame.FindInSteam(new[]{steam})==bin,"game manifest");
         Check(!SetupGame.HasLoader(bin) && SetupGame.LoaderIssue(bin)==null,"clean game");
         SetupGame.CheckMod(bin,"Watchkeeper");
-        var archive = Path.Combine(root,"UE4SS-modified.zip");
-        using (var file = File.Create(archive)) file.SetLength(8524045);
-        Check(SetupGame.FindDownload(root)==null,"auto-selected a modified loader");
-        Rejected(()=>SetupGame.ReadLoader(archive,bin),"original UE4SS");
-        Check(!Directory.Exists(Path.Combine(bin,"ue4ss")),"invalid archive extracted");
+        BundledPackage(bin);
         var dll = Path.Combine(bin,"dwmapi.dll");
         File.WriteAllText(dll,"keep me");
         Check(!SetupGame.HasLoader(bin) && SetupGame.LoaderIssue(bin)!=null,"partial installation");
-        Rejected(()=>SetupGame.ReadLoader(archive,bin),"overwrite");
+        Rejected(()=>SetupGame.ReadLoader(bin),"overwrite");
         Check(File.ReadAllText(dll)=="keep me","overwrote loader");
         var mods = Path.Combine(bin,@"ue4ss\Mods");
         Directory.CreateDirectory(Path.Combine(mods,@"shared\UEHelpers"));

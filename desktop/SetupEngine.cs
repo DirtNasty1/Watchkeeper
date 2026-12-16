@@ -171,7 +171,7 @@ internal static class SetupEngine {
             SetupFiles.RemoveEmpty(root);
         }
     }
-    internal static string Install(bool shortcut,bool live,bool autoOpen,string bin,string loaderZip) {
+    internal static string Install(bool shortcut,bool live,bool autoOpen,string bin,bool installLoader) {
         CheckClosed();
         var prior=Previous();
         CheckApp(false);
@@ -192,9 +192,14 @@ internal static class SetupEngine {
         using(var tx=new SetupFiles()) {
             if(options) {
                 if(!SetupGame.HasLoader(bin)) {
-                    var imported=SetupGame.ReadLoader(loaderZip,bin);
-                    foreach(var item in imported) tx.Write(SetupFiles.Beneath(bin,item.Key),item.Value,false);
-                    if(!SetupGame.HasLoader(bin))throw new IOException("The game loader is incomplete. Select the supported UE4SS download.");
+                    var issue=SetupGame.LoaderIssue(bin);
+                    if(issue!=null)throw new IOException(issue);
+                    if(!installLoader)throw new IOException("Allow Setup to install UE4SS, or turn off live tracking and automatic opening.");
+                    // A shared loader is rolled back on failure but never owned
+                    // by Watchkeeper's uninstall record. Never replace files.
+                    foreach(var item in SetupGame.ReadLoader(bin))
+                        tx.Write(SetupFiles.Beneath(bin,item.Key),item.Value,false);
+                    if(!SetupGame.HasLoader(bin))throw new IOException("Setup couldn't install UE4SS. Close the game and try again.");
                 }
                 if(live)SetupGame.CheckMod(bin,Live);
                 if(autoOpen)SetupGame.CheckMod(bin,Auto);
