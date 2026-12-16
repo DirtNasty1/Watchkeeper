@@ -228,11 +228,20 @@ internal static class Voyage
     }
 }
 
+// The temporary copy that swaps files must be able to run without loading
+// the WebView assemblies in the installation directory.
+internal static class Entry {
+    [STAThread] public static void Main(string[] args) {
+        if(!UpdateSwap.TryApply(args)) Watchkeeper.RunApplication(args);
+    }
+}
+
 class Watchkeeper:Window
 {
     const string Origin="https://watchkeeper.invalid/";
     readonly WebView2 view=new WebView2();
     System.Diagnostics.Process gameSession;
+    bool installing;
     CoreWebView2Environment env;
     readonly string home=AppDomain.CurrentDomain.BaseDirectory;
     static readonly Dictionary<string,string> types=new Dictionary<string,string>{
@@ -242,11 +251,13 @@ class Watchkeeper:Window
         {"dashboard.js","text/javascript"},{"deck.js","text/javascript"},{"deck.css","text/css"},
         {"layout-grid.js","text/javascript"},{"layout.js","text/javascript"},
         {"release.js","text/javascript"},{"updates.js","text/javascript"},{"updates.css","text/css"},
+        {"feedback-model.js","text/javascript"},{"feedback.js","text/javascript"},{"feedback.css","text/css"},
         {"layout.css","text/css"},{"layout-panels.css","text/css"},
         {"mark.svg","image/svg+xml"},{"ship.svg","image/svg+xml"},{"voyage.js","text/javascript"}
     };
     Watchkeeper(){
         Title="Watchkeeper  |  The Last Caretaker";
+        WindowTitleBar.Attach(this,Color.FromRgb(10,23,32),Color.FromRgb(231,241,241));
         Background=new SolidColorBrush(Color.FromRgb(9,23,31));
         MinWidth=750;MinHeight=510;Width=1380;Height=860;
         WindowStartupLocation=WindowStartupLocation.Manual;
@@ -263,6 +274,7 @@ class Watchkeeper:Window
         Content=view;
         view.DefaultBackgroundColor=System.Drawing.Color.FromArgb(9,23,31);
         Loaded+=OnLoaded;
+        Closing+=(s,e)=>{if(installing)e.Cancel=true;};
         Closed+=delegate{
             if(gameSession!=null) gameSession.Dispose();
             view.Dispose();
@@ -310,7 +322,9 @@ class Watchkeeper:Window
                 if(!a.IsUserInitiated || !ReleaseFeed.CanOpen(a.Uri))return;
                 try{
                     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(a.Uri){UseShellExecute=true});
-                }catch(Exception){ MessageBox.Show("Could not open your browser. Visit the GitHub repository shown in Updates.","Watchkeeper"); }
+                }catch(Exception){ MessageBox.Show(ReleaseFeed.FeedbackPage(a.Uri)?
+                    "Could not open GitHub. Copy your draft and paste it in Discord or on the Watchkeeper Issues page.":
+                    "Could not open your browser. Visit the GitHub repository shown in Updates.","Watchkeeper"); }
             };
             core.PermissionRequested+=(s,a)=>{a.State=CoreWebView2PermissionState.Deny;};
             core.ContainsFullScreenElementChanged+=(s,a)=>{
@@ -320,10 +334,61 @@ class Watchkeeper:Window
             };
             core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);
             core.WebResourceRequested+=Respond;
+            core.NavigationCompleted+=async (s,a)=>{
+                if(!IsLoaded || core.Source!=Origin)return;
+                try {
+                    const string ready="typeof makeUpdateChecker==='function' && typeof window.decodeVoyage==='function' && window.watchkeeperReady===true && !!document.querySelector('#checkUpdates')";
+                    if(a.IsSuccess && await core.ExecuteScriptAsync(ready)=="true"){
+                        UpdateSwap.StartupComplete();
+                        return;
+                    }
+                } catch(Exception) { /* A closed window may already have disposed the view. */ }
+                if(IsLoaded && UpdateSwap.AwaitingStartup) _=Dispatcher.BeginInvoke(new Action(Close));
+            };
             core.Navigate(Origin);
-        }catch(Exception ex){if(IsLoaded){MessageBox.Show("Unable to open the chart. "+ex.Message,"Watchkeeper");Close();}}
+        }catch(Exception ex){if(IsLoaded){
+            if(!UpdateSwap.AwaitingStartup) MessageBox.Show("Unable to open the chart. "+ex.Message,"Watchkeeper");
+            Close();
+        }}
     }
     async void Respond(object sender, CoreWebView2WebResourceRequestedEventArgs e){
+        const string install=Origin+"api/install-update?version=";
+        if(e.Request.Method=="POST" && e.Request.Uri.StartsWith(install,StringComparison.Ordinal)){
+            var wait=e.GetDeferral();
+            bool owner=false, restart=false;
+            string error="invalid";
+            try {
+                var requestHeaders=e.Request.Headers;
+                var version=e.Request.Uri.Substring(install.Length);
+                if(installing)error="busy";
+                else if(view.CoreWebView2.Source==Origin && !UpdateSwap.AwaitingStartup &&
+                        requestHeaders.Contains("X-Watchkeeper-Install") && requestHeaders.GetHeader("X-Watchkeeper-Install")=="1" &&
+                        (!requestHeaders.Contains("Origin") || requestHeaders.GetHeader("Origin")==Origin.TrimEnd('/'))){
+                    owner=installing=true;
+                    // Return from the WebView event before opening a native modal.
+                    await System.Threading.Tasks.Task.Yield();
+                    if(IsLoaded) {
+                        error=await UpdateInstall.Run(version,()=>MessageBox.Show(this,
+                            "Download and install Watchkeeper v"+version+" from "+BuildInfo.Repository+" on GitHub?\n\n"+
+                            "This beta is unsigned. Watchkeeper will verify the download, close and reopen. "+
+                            "Your settings, game files and saves stay in place. Optional mods are updated separately.",
+                            "Watchkeeper update",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes);
+                        restart=error==null;
+                    }
+                }
+            }catch(Exception){ error="failed"; }
+            finally{
+                try {
+                    var data=restart?"{\"status\":\"restarting\"}":new JavaScriptSerializer().Serialize(new {error=error});
+                    if(IsLoaded)e.Response=env.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(data)),200,"OK",
+                        "Content-Type: application/json; charset=utf-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff");
+                }catch(Exception){ /* The helper may already be waiting for this process to exit. */ }
+                try{wait.Complete();}catch(Exception){}
+                if(restart) _=Dispatcher.BeginInvoke(new Action(()=>{installing=false;Close();}));
+                else if(owner)installing=false;
+            }
+            return;
+        }
         const string check=Origin+"api/updates?repo=";
         if(e.Request.Method=="GET" && e.Request.Uri.StartsWith(check,StringComparison.Ordinal)){
             var wait=e.GetDeferral();
@@ -331,7 +396,7 @@ class Watchkeeper:Window
                 var repo=e.Request.Uri.Substring(check.Length);
                 var permitted=e.Request.Headers.Contains("X-Watchkeeper-Check") &&
                     e.Request.Headers.GetHeader("X-Watchkeeper-Check")=="1";
-                var data=permitted?await ReleaseFeed.Check(repo):"{\"error\":\"invalid\"}";
+                var data=installing?"{\"error\":\"busy\"}":permitted?await ReleaseFeed.Check(repo):"{\"error\":\"invalid\"}";
                 if(IsLoaded)e.Response=env.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(data)),200,"OK",
                     "Content-Type: application/json; charset=utf-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff");
             }catch(Exception){ /* A window can close during a check. */ }
@@ -363,7 +428,8 @@ class Watchkeeper:Window
             "\r\nContent-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'\r\n";
         e.Response=env.CreateWebResourceResponse(new MemoryStream(body??new byte[0],false),body==null?404:200,body==null?"Unavailable":"OK",headers);
     }
-    [STAThread] public static void Main(string[] args){
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    internal static void RunApplication(string[] args){
         if(args.Length==1 && args[0]=="--update-info"){
             using(var output=new StreamWriter(Console.OpenStandardOutput()))output.WriteLine(ReleaseFeed.Info);
             return;

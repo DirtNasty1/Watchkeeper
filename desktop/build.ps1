@@ -53,26 +53,64 @@ $js = [IO.File]::ReadAllText("$work\app.js").Replace(' See the optional folder f
 $js = $js.Replace('<a target="_blank" rel="noopener" href="https://thelastcaretakergame.org/guides/map-locations">Community location reference</a>','Location reference from thelastcaretakergame.org')
 [IO.File]::WriteAllText("$PSScriptRoot\app.js",$js,$utf8)
 Add-Type -AssemblyName System.Drawing
-$bmp = [Drawing.Bitmap]::new(64,64)
-$drawing = [Drawing.Graphics]::FromImage($bmp)
-$drawing.SmoothingMode=[Drawing.Drawing2D.SmoothingMode]::AntiAlias
-$drawing.Clear([Drawing.Color]::FromArgb(9,26,36))
-$mint=[Drawing.Color]::FromArgb(100,231,206)
-$pen=[Drawing.Pen]::new($mint,3.5)
-$drawing.DrawArc($pen,6,6,52,52,161,218)
-$drawing.DrawLines($pen,[Drawing.Point[]]@([Drawing.Point]::new(7,48),[Drawing.Point]::new(17,44),[Drawing.Point]::new(32,49),[Drawing.Point]::new(46,44),[Drawing.Point]::new(57,48)))
-$drawing.FillPolygon([Drawing.Brushes]::Azure,[Drawing.Point[]]@([Drawing.Point]::new(32,11),[Drawing.Point]::new(47,39),[Drawing.Point]::new(32,33),[Drawing.Point]::new(17,39)))
-$icon=[Drawing.Icon]::FromHandle($bmp.GetHicon())
-$stream=[IO.File]::Create("$PSScriptRoot\watchkeeper.ico")
-try{$icon.Save($stream)}finally{$stream.Dispose();$pen.Dispose();$drawing.Dispose();$bmp.Dispose()}
+# Retain the desktop emblem's original 64-unit geometry at every display scale.
+# Include the native title-bar, taskbar and desktop pixel sizes at common
+# display scales so a second monitor doesn't have to rescale a smaller icon.
+$sizes = 16,20,24,28,32,36,40,48,56,60,64,72,80,84,96,112,120,128,144,160,192,256
+$source = [Drawing.Bitmap]::new(2048,2048,[Drawing.Imaging.PixelFormat]::Format32bppArgb)
+$drawing = [Drawing.Graphics]::FromImage($source)
+$pen = [Drawing.Pen]::new([Drawing.Color]::FromArgb(255,82,0),3.5)
+try {
+    $drawing.SmoothingMode = [Drawing.Drawing2D.SmoothingMode]::AntiAlias
+    $drawing.PixelOffsetMode = [Drawing.Drawing2D.PixelOffsetMode]::Half
+    $drawing.ScaleTransform($source.Width / 64.0,$source.Height / 64.0)
+    $drawing.Clear([Drawing.Color]::FromArgb(9,26,36))
+    $drawing.DrawArc($pen,6,6,52,52,161,218)
+    $drawing.DrawLines($pen,[Drawing.Point[]]@([Drawing.Point]::new(7,48),[Drawing.Point]::new(17,44),[Drawing.Point]::new(32,49),[Drawing.Point]::new(46,44),[Drawing.Point]::new(57,48)))
+    $drawing.FillPolygon([Drawing.Brushes]::Azure,[Drawing.Point[]]@([Drawing.Point]::new(32,11),[Drawing.Point]::new(47,39),[Drawing.Point]::new(32,33),[Drawing.Point]::new(17,39)))
+} finally { $pen.Dispose(); $drawing.Dispose() }
+$ico = [IO.BinaryWriter]::new([IO.MemoryStream]::new())
+try {
+    $art = [IO.Directory]::CreateDirectory((Join-Path $work 'dist'))
+    $source.Save((Join-Path $art.FullName 'Watchkeeper-Icon.png'),[Drawing.Imaging.ImageFormat]::Png)
+    $ico.Write([uint16]0)
+    $ico.Write([uint16]1)
+    $ico.Write([uint16]$sizes.Count)
+    $offset = 6 + 16 * $sizes.Count  # Header and directory, followed by PNG frames
+    foreach($size in $sizes){
+        $frame = [Drawing.Bitmap]::new($size,$size,[Drawing.Imaging.PixelFormat]::Format32bppArgb)
+        $graphics = [Drawing.Graphics]::FromImage($frame)
+        $png = [IO.MemoryStream]::new()
+        try {
+            $graphics.CompositingMode = [Drawing.Drawing2D.CompositingMode]::SourceCopy
+            $graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $graphics.PixelOffsetMode = [Drawing.Drawing2D.PixelOffsetMode]::Half
+            $graphics.DrawImage($source,0,0,$size,$size)
+            $frame.Save($png,[Drawing.Imaging.ImageFormat]::Png)
+            $edge = $size % 256  # The ICO directory uses 0 for 256 pixels.
+            $ico.Write([byte[]]($edge,$edge,0,0))
+            $ico.Write([uint16]1)
+            $ico.Write([uint16]32)
+            $ico.Write([uint32]$png.Length)
+            $ico.Write([uint32]$offset)
+            $nextEntry = $ico.BaseStream.Position
+            $ico.BaseStream.Position = $offset
+            $png.WriteTo($ico.BaseStream)
+            $offset = $ico.BaseStream.Position
+            $ico.BaseStream.Position = $nextEntry
+        } finally { $png.Dispose(); $graphics.Dispose(); $frame.Dispose() }
+    }
+    [IO.File]::WriteAllBytes("$PSScriptRoot\watchkeeper.ico",$ico.BaseStream.ToArray())
+} finally { $ico.Dispose(); $source.Dispose() }
 $arguments=@('/nologo','/target:winexe','/optimize+','/platform:x86',"/win32icon:$PSScriptRoot\watchkeeper.ico","/out:$output\Watchkeeper.exe")
-foreach($file in 'System.dll','System.Core.dll','System.Net.Http.dll','System.Web.Extensions.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Xaml.dll','WPF\PresentationCore.dll','WPF\PresentationFramework.dll','WPF\WindowsBase.dll'){
+foreach($file in 'System.dll','System.Core.dll','System.Net.Http.dll','System.Web.Extensions.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Xaml.dll','WPF\PresentationCore.dll','WPF\PresentationFramework.dll','WPF\WindowsBase.dll'){
     $arguments+="/reference:$fx\$file"
 }
 foreach($file in 'Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wpf.dll'){$arguments+="/reference:$output\$file"}
 foreach($file in 'chart.js','mark.svg','ship.svg','ports.js','style.css','helm.js','dashboard.js','cargo.js','cargo.css','deck.js','deck.css','layout-grid.js','layout.js','layout.css','layout-panels.css','release.js','updates.js','updates.css'){$arguments+="/resource:$work\$file,$file"}
+foreach($file in 'feedback-model.js','feedback.js','feedback.css'){$arguments+="/resource:$work\$file,$file"}
 foreach($file in 'app.js','index.html'){$arguments+="/resource:$PSScriptRoot\$file,$file"}
 $arguments+="/resource:$PSScriptRoot\parser\voyage.js,voyage.js"
-& $compiler @arguments "$PSScriptRoot\Watchkeeper.cs" "$PSScriptRoot\ReleaseFeed.cs" "$PSScriptRoot\BuildInfo.g.cs"
+& $compiler @arguments "$PSScriptRoot\Watchkeeper.cs" "$PSScriptRoot\WindowTitleBar.cs" "$PSScriptRoot\ReleaseFeed.cs" "$PSScriptRoot\BuildInfo.g.cs" "$PSScriptRoot\UpdateInstall.cs" "$PSScriptRoot\UpdateSwap.cs"
 if ($LASTEXITCODE -ne 0) {throw 'Build failed'}
 Get-ChildItem -LiteralPath $output | Select-Object Name,Length
