@@ -295,6 +295,9 @@ test('Setup stays a manual alternative alongside verified updates and after a wr
  await ui.api.open();
  assert.match(ui.html,/Download &amp; Install Update/);
  assert.match(ui.html,/Download Setup/);
+ assert.match(ui.html,/enabled live tracking through Setup/);
+ assert.match(ui.html,/Use Setup to enable live tracking/);
+ assert.doesNotMatch(ui.html,/Use Setup for mod updates/);
  assert.doesNotMatch(ui.html,/Windows ZIP/);
  ui.reply={error:'permission'};
  await ui.api.install();
@@ -338,7 +341,8 @@ test('Explicit installation submits only the checked version, locks until restar
  assert.match(ui.html,/data-action="installUpdate"/);
  assert.match(ui.html,/Download Windows ZIP/);
  assert.match(ui.html,/View release/);
- assert.match(ui.html,/mod update/);
+ assert.match(ui.html,/unmodified tracking script updates too/);
+ assert.match(ui.html,/Custom scripts, UE4SS and automatic launch stay unchanged/);
  assert.equal(ui.calls.length,2);
  assert.equal(ui.close.disabled,false);
  let resolve;

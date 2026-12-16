@@ -11,7 +11,7 @@ const {serve,position}=require('./server.cjs');
 const server=serve(),base='http://127.0.0.1:'+process.env.WATCH_PORT;
 async function run(){
  await once(server,'listening');
- for(const resource of ['/feedback-model.js','/feedback.js','/feedback.css']){
+ for(const resource of ['/feedback-model.js','/feedback.js','/feedback.css','/hotkey.js']){
   const res=await fetch(base+resource);assert.equal(res.status,200);assert.ok((await res.text()).length>100);
  }
  const badge=await fetch(base+'/mark.svg');

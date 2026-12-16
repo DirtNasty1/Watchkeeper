@@ -162,13 +162,13 @@ if(!repo || api.repository(repo)!==repo || !api.valid(version) || !/^[0-9]/.test
     foreach ($reference in 'System.dll','System.Core.dll','System.Net.Http.dll','System.Web.Extensions.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Xaml.dll','Microsoft.CSharp.dll','WPF\PresentationCore.dll','WPF\PresentationFramework.dll','WPF\WindowsBase.dll') {
         $setupArgs += "/reference:$fx\$reference"
     }
-    $setupArgs += @($setupInfo,'desktop\BuildInfo.g.cs','desktop\Setup.cs','desktop\SetupFiles.cs','desktop\SetupGame.cs','desktop\SetupShell.cs',
+    $setupArgs += @($setupInfo,'desktop\BuildInfo.g.cs','desktop\Setup.cs','desktop\SetupReceipt.cs','desktop\SetupFiles.cs','desktop\SetupGame.cs','desktop\SetupShell.cs',
         'desktop\SetupEngine.cs','desktop\SetupWindow.cs','desktop\WindowTitleBar.cs','desktop\UpdateInstall.cs','desktop\ReleaseFeed.cs','desktop\UpdateSwap.cs')
     & $compiler @setupArgs /target:winexe /main:SetupProgram "/out:$setupExe"
     if ($LASTEXITCODE) {throw 'Could not compile Watchkeeper Setup.'}
     $verify = Start-Process -FilePath $setupExe -ArgumentList '--verify' -WindowStyle Hidden -PassThru
     if (!$verify.WaitForExit(15000) -or $verify.ExitCode -ne 0) {throw 'Setup payload verification failed.'}
-    & $compiler @setupArgs /target:exe /define:SETUP_TEST /main:TestSetup "/out:$setupTest" desktop\TestSetup.cs desktop\TestSetupGame.cs
+    & $compiler @setupArgs /target:exe /define:SETUP_TEST /main:TestSetup "/out:$setupTest" desktop\TestSetup.cs desktop\TestSetupGame.cs desktop\TrackingUpdate.cs desktop\TestTrackingUpdate.cs
     if ($LASTEXITCODE) {throw 'Could not compile setup tests.'}
     & $setupTest
     if ($LASTEXITCODE) {throw 'Watchkeeper Setup tests failed.'}
@@ -179,6 +179,16 @@ if(!repo || api.repository(repo)!==repo || !api.valid(version) || !/^[0-9]/.test
     foreach ($reference in 'System.dll','System.Core.dll','System.Net.Http.dll','System.Web.Extensions.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll','System.Windows.Forms.dll') {
         $flags += "/reference:$fx\$reference"
     }
+    $shortcutTest = Join-Path $desktop 'TestHotkey.exe'
+    $shortcutFlags = @('/nologo','/target:exe','/platform:x86','/define:HOTKEY_TEST','/main:TestHotkey')
+    foreach ($reference in 'System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Xaml.dll','WPF\PresentationCore.dll','WPF\PresentationFramework.dll','WPF\WindowsBase.dll') {
+        $shortcutFlags += "/reference:$fx\$reference"
+    }
+    $shortcutFlags += "/reference:$fx\System.Web.Extensions.dll"
+    & $compiler @shortcutFlags "/out:$shortcutTest" desktop\DashboardHotkey.cs desktop\WindowPlacement.cs desktop\TestHotkey.cs
+    if ($LASTEXITCODE -ne 0) {throw 'Could not compile the dashboard shortcut tests.'}
+    & $shortcutTest
+    if ($LASTEXITCODE -ne 0) {throw 'Dashboard shortcut tests failed.'}
     $desktopTests = @('TestLaunch','TestInstall')
     if (!$LocalTestOnly) {$desktopTests += 'TestSwap'}
     foreach ($test in $desktopTests) {

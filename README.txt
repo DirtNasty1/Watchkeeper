@@ -2,8 +2,8 @@ WATCHKEEPER  |  The Last Caretaker
 Windows companion, beta
 
 INSTALL
-1. Download Watchkeeper-Setup-0.1.0-beta.6.exe under Assets.
-   https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.6
+1. Download Watchkeeper-Setup-0.1.0-beta.7.exe under Assets.
+   https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.7
 2. Close The Last Caretaker and Watchkeeper, then run Setup. The default installation reads your saves without any mods. For live tracking or automatic launch, see the optional steps below.
 3. Choose Install, then Launch Watchkeeper. Click Launch Game to start The Last Caretaker through Steam. Start a new game or load a world and check Save source using the top-right status button.
 
@@ -14,6 +14,15 @@ https://developer.microsoft.com/microsoft-edge/webview2/
 
 LAUNCH GAME
 The Windows app shows Launch Game at the top right while The Last Caretaker is closed. It uses Steam and works without mods. If the game hasn't opened after 45 seconds, you can try again. When you open Watchkeeper yourself, it stays open after you quit the game.
+
+SINGLE MONITOR
+Click the monitor icon at the top right in the Windows app. Choose F8 or another shortcut and click Save shortcut. The shortcut is off by default. For the smoothest switch, set The Last Caretaker to borderless or windowed mode.
+
+Keep Watchkeeper running or use Open Watchkeeper with the game in Setup. With the shortcut enabled, Watchkeeper minimizes when the game starts. Press the shortcut to bring up the dashboard. Resize or maximize it as you like. Press the shortcut again to return to the game. Your window keeps its size and position when you bring it back on the same screen. You can use this with saves or live tracking.
+
+Watchkeeper remembers the window size, position and maximized state when you quit, even if the dashboard is minimized. If you disconnect the saved display, Watchkeeper opens on your main screen.
+
+If a key is already in use, open Watchkeeper from the taskbar and pick another one. Choose Off to disable the shortcut. The shortcut is active only in Watchkeeper or The Last Caretaker.
 
 FEEDBACK
 Choose Feedback, then Report a bug or Suggest a feature. Enter a summary and details. Open on GitHub sends the draft and app version to GitHub. Sign in there, review and submit to post it publicly. You can also use Copy for Discord, then paste and send the draft yourself. Keep personal information and save files out of public reports.
@@ -27,11 +36,15 @@ If you missed the notes before installing, What's new in Watchkeeper shows them 
 
 Still on Beta 4? Look for Update available at the bottom of the window or click Check for updates. Automatic patch notes and repeat checks start after you upgrade.
 
-When you're ready, close the game. If Watchkeeper closes too, reopen it from Start. Click Update available, choose Download & Install Update and confirm. Leave Watchkeeper open while it verifies the download. The app restarts with your layouts, pins and settings intact.
+When you're ready, close the game. If Watchkeeper closes too, reopen it from Start. Click Update available, choose Download & Install Update and confirm. Keep the game closed until Watchkeeper verifies the download and restarts. Your layouts, pins and settings carry over.
+
+You can upgrade directly from Beta 5 or 6, even if the older app still says mods update separately. On restart, Beta 7 updates the live tracking mod if Setup installed it and it’s still present, enabled and unmodified.
+
+Save-only installs stay save-only. The updater leaves UE4SS, automatic launch, other mods and manually installed or edited scripts unchanged. If the game reopened or a program locked the tracking script, close it and retry when prompted.
 
 Custom builds and the Node.js viewer only check when you click Check for updates. If asked, paste the project's public GitHub address and choose Check and save.
 
-For an older version without this button, or if the release notes call for a mod update, download the new Setup EXE. Close the game and Watchkeeper, then run Setup again. If verification fails, check the release and its checksum before retrying.
+If the install button is missing, download the latest Setup EXE. You can also use Setup to enable live tracking, repair missing files, install UE4SS or change automatic launch. Close the game and Watchkeeper before running Setup. Back up custom scripts before switching to a Setup-managed installation. If download verification fails, check the release and its checksum before retrying.
 https://github.com/DirtNasty1/Watchkeeper/releases
 
 OPTIONAL NODE.JS VIEWER
@@ -45,8 +58,6 @@ Back up any existing saves. Close the game and Watchkeeper and run Setup.
 1. Select Live tracking, Open Watchkeeper with the game, or both. Setup checks your Steam libraries. Use Choose game file only if it cannot find the game.
 2. Setup reuses an existing compatible UE4SS loader. If missing, select Install UE4SS 4.0.0 with Watchkeeper. Setup includes the loader and installs it in the game folder only with your permission. Continue without UE4SS switches off both game features and keeps save tracking.
 3. Click Install or Apply changes. Start the game and load your world. Click the top-right status button in Watchkeeper. Connected under Live tracking confirms position. Check each reading for Live or Saved.
-
-Upgrading to Beta 6? The in-app updater only updates the viewer. For live tracking of small, loose and stacked boxes, close the game and Watchkeeper, then run Beta 6 Setup with Live tracking checked. Choose Apply changes to update both the app and the mod.
 
 If Game connection reports a loader error, check that UE4SS supports your game build. You can use Watchkeeper without mods while you troubleshoot.
 

@@ -100,8 +100,9 @@ function launch(overrides={}){
   fields.set('[data-action=pin]',new Field('pin'));
   const sandbox=vm.createContext({...globals,...overrides});
   sandbox.window=sandbox;
-  for(const file of ['ports.js','helm.js','dashboard.js','deck.js','layout-grid.js','layout.js','release.js','updates.js','feedback-model.js','feedback.js','app.js'])
+  for(const file of ['ports.js','helm.js','dashboard.js','deck.js','layout-grid.js','layout.js','release.js','updates.js','feedback-model.js','feedback.js','hotkey.js','app.js'])
     vm.runInContext(read(file),sandbox,{filename:file});
+  return sandbox;
 }
 function fire(kind,attrs){
   const target=Object.assign(new Field(''),attrs);
@@ -571,6 +572,60 @@ async function checkFirstSave(){
   console.log('First-run guidance, live tracking before a save and automatic save detection passed.');
 }
 
+async function checkSingleMonitor(){
+  memory.clear();
+  const storageKey='wk1.dashboardKey';
+  const browser=launch();
+  await browser.watchkeeperHotkeyReady();
+  assert.equal($('#singleMonitor').hidden,true,'No system shortcut in the browser');
+  await settle();
+  let key='off',reply='ok';
+  const calls=[];
+  const desktop=()=>launch({location:{origin:'https://watchkeeper.invalid'},async fetch(url,options){
+    if(url==='/api/update-info')return {ok:true,json:async()=>({version:'0.1.0-beta.7',repository:''})};
+    const prefix='/api/dashboard-hotkey?key=';
+    if(!url.startsWith(prefix))return globals.fetch(url,options);
+    assert.equal(options.method,'POST');
+    assert.equal(options.headers['X-Watchkeeper-Hotkey'],'1');
+    const choice=url.slice(prefix.length);
+    calls.push([choice,options.headers['X-Watchkeeper-Restore']]);
+    if(reply==='ok')key=choice;
+    return {ok:true,json:async()=>({status:reply,key})};
+  }});
+  const open=()=>click({action:'singleMonitor'});
+  const save=()=>click({action:'saveDashboardKey'});
+  const start=async()=>{
+    const host=desktop();await settle();await host.watchkeeperHotkeyReady();return host;
+  };
+  await start();
+  assert.equal($('#singleMonitor').hidden,false);
+  assert.equal(calls.length,0,'Key reserved before player opted in');
+  open();assert.equal($('#dashboardKey').value,'f8');
+  save();save();await settle();
+  assert.deepEqual(calls,[['f8',undefined]]);
+  assert.equal(memory.get(storageKey),'"f8"');
+  assert.equal($('#dialog').open,false);
+  assert.equal($('#monitorLabel').textContent,'F8');
+  open();reply='conflict';$('#dashboardKey').value='f7';save();await settle();
+  assert.equal($('#dialog').open,true);
+  assert.match($('#dashboardKeyMessage').textContent,/already in use/);
+  assert.equal(memory.get(storageKey),'"f8"');
+  assert.equal($('#monitorLabel').textContent,'F8');
+  reply='ok';$('#dashboardKey').value='ctrl-alt-w';save();await settle();
+  key='off';const host=await start();
+  assert.equal(key,'ctrl-alt-w');
+  assert.deepEqual(calls.at(-1),['ctrl-alt-w','1']);
+  host.watchkeeperHotkeyError('conflict');
+  assert.equal($('#monitorLabel').textContent,'Check shortcut');
+  open();$('#dashboardKey').value='off';save();await settle();
+  assert.equal(memory.get(storageKey),'"off"');
+  const count=calls.length;
+  await start();assert.equal(calls.length,count);
+  memory.set(storageKey,'"unsupported"');
+  await start();assert.equal(calls.length,count);
+  memory.clear();
+  console.log('Single monitor opt-in, key conflicts, restore and disable passed.');
+}
 async function checkGameLauncher(){
   const existing=state.slots;
   state.slots=[];state.live=null;
@@ -622,6 +677,7 @@ async function checkGameLauncher(){
   console.log('Steam button visibility, launch request, duplicate clicks, game exit and retry passed.');
 }
 async function main(){
+  await checkSingleMonitor();
   await checkGameLauncher();
   await checkFirstSave();
   memory.clear();saveReads=0;

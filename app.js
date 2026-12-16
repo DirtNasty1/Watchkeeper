@@ -1,6 +1,7 @@
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const paths={
+ monitor:'M3 4h18v13H3zM12 17v4m-4 0h8',
  play:'M6 4.5v15l13-7.5Z',
  feedback:'M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2ZM7 9h10M7 13h6',
  bug:'M6 13a6 6 0 0 1 12 0v2a6 6 0 0 1-12 0ZM9 8V6a3 3 0 1 1 6 0v2M6 12H2m20 0h-4M8 9 4 6m12 3 4-3M6 16l-4 3m16-3 4 3M12 13v8',
@@ -73,7 +74,10 @@ trail=get('trail2',[]);
 if(!Array.isArray(trail))trail=[];
 function flushTrail(){if(dirtyHistory){set('trail2',trail);dirtyHistory=false;lastFlush=Date.now()}}
 addEventListener('pagehide',flushTrail);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)flushTrail()});
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden)flushTrail();
+ else if(window.watchkeeperReady)void poll(); // Refresh immediately after a minimized dashboard returns.
+});
 function navigation(){
  if(readingNow)return readingNow.nav;
  return navMode==='boat'&&boat()?boat():player();
@@ -594,8 +598,10 @@ const updates=makeUpdateChecker({$,modal,icon,esc,get,set,canPrompt:()=>
  !document.hidden&&!layout.editing&&!popup&&!adding&&!launching&&!$('#locator').open&&
  !$('#layoutPicker').open&&!document.activeElement?.matches?.('input,textarea,select,[contenteditable]')});
 const feedback=makeFeedback({$,modal,icon});
+const dashboardKey=makeDashboardHotkey({$,modal,icon,get,set,toast});
 $('#dialog').oncancel=e=>{if(updates.installing)e.preventDefault()};
 const actions={
+ singleMonitor:dashboardKey.open,saveDashboardKey:dashboardKey.save,
  launchGame,
  feedback,
  updates:updates.open,checkAgain:updates.check,changeSource:updates.configure,

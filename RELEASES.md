@@ -17,8 +17,8 @@ Players can submit public reports to [Watchkeeper Issues](https://github.com/Dir
 ## Make a draft
 
 1. Review the source at the root of the public repository, including both workflows under `.github/workflows`. Keep local settings, generated binaries, game files, profiles and saves out of Git.
-2. Choose a version higher than every published build. For example, after `0.1.0-beta.4`, run `npm.cmd version 0.1.0-beta.5 --no-git-tag-version --ignore-scripts` to update both package files. Never reuse a published version.
-3. Update the version, tag link and Setup filename in the player guides and Discord post. Start `release-notes.md` with `## Patch notes` and a short list of changes for players. Use `## Updating` to end the in-app patch notes and begin the instructions. Include the Setup and ZIP filenames and first-time installation steps. Mention when players need to run Setup for a mod update and include the tested game and loader versions when known. Commit and push the reviewed changes to the default branch.
+2. Choose a version higher than every published build. For example, after `0.1.0-beta.6`, run `npm.cmd version 0.1.0-beta.7 --no-git-tag-version --ignore-scripts` to update both package files. Never reuse a published version.
+3. Update the version, tag link and Setup filename in the player guides and Discord post. Start `release-notes.md` with `## Patch notes` and a short list of changes for players. Use `## Updating` to end the in-app patch notes and begin the instructions. Include the Setup and ZIP filenames and first-time installation steps. Explain any special steps for UE4SS or automatic launch and include the tested game and loader versions when known. Commit and push the reviewed changes to the default branch.
 4. On GitHub open **Actions**, choose **Draft Windows release**, click **Run workflow**, select the default branch and run it. Only the public repository's default branch is eligible. No personal token is required.
 5. Open **Releases** and inspect the draft after the run succeeds. The job targets the exact commit it tested, reads its version, creates a draft for `v<version>` and checks the prerelease box for beta versions. Pushing commits alone does not publish updates.
 
@@ -49,20 +49,24 @@ If the job fails, inspect its logs and any partial draft. Stop on a mismatch. Ne
 1. After reviewing the draft, click **Publish release**. Open the tag page signed out. Confirm **Assets** includes the Setup EXE and the listed checksums match the reviewed files.
 2. On a second PC, download the public Setup EXE and follow the Discord post below as a player would. Test save tracking first, then live tracking and automatic launch separately. Correct any differences in the instructions before sharing.
 3. If an older release is available, verify **Check for updates** offers the new release. Beta 4 shows **Update available** at the bottom of the window. On Beta 5 or later, confirm the patch notes open automatically once for the new version. Choose **Later** and check that **Update available** stays visible without a download. Close the game, reopen Watchkeeper from Start if needed, then choose **Update available** and **Download & Install Update**. Confirm and check that the app restarts at the new version with layouts and pins intact.
-4. Once the public installer passes, confirm the tag link and filename below match the tested version. Post the guide in Watchkeeper's **#downloads** and pin it. For future releases, update that pin after testing. Keep the channel topic current.
+4. On a test account with **Live tracking** enabled through Beta 5 Setup, update directly to the new build. Repeat with Beta 6. After restart, compare the installed `ue4ss/Mods/Watchkeeper/Scripts/main.lua` with `optional/Watchkeeper/Scripts/main.lua` from the Windows ZIP. Check that the recorded script hash matches, then load a world and confirm **Connected**. Check that UE4SS, automatic launch and other mods are unchanged.
+5. Repeat with save-only tracking, disabled tracking, an edited script and a manually installed mod. Verify the updater leaves each configuration untouched. Test a locked script, release the lock and retry. Confirm that uninstall still recognizes a successfully updated script.
+6. Once the public installer passes, confirm the tag link and filename below match the tested version. Post the guide in Watchkeeper's **#downloads** and pin it. For future releases, update that pin after testing. Keep the channel topic current.
 
 Starting with Beta 5, the official Windows app checks public GitHub releases at startup and every 30 minutes while it runs. Manual checks use the same release list, including published betas. Custom builds and the Node.js viewer check manually only. Downloads and installation require confirmation.
 
 On a fresh profile, open the candidate before publication or offline. Confirm **What's new in Watchkeeper** shows the bundled patch notes. Dismiss it, reopen the app, and verify the notes only appear again when you click **Check for updates**. If the player reviewed this version's update offer before upgrading, the app skips the first-launch prompt.
 
-In-app installation requires a Windows build configured for `DirtNasty1/Watchkeeper`, a newer version tag, an uploaded `Watchkeeper-Windows-<version>.zip` with that exact name and a SHA-256 digest from GitHub. The maximum ZIP size for installation is 32 MiB. The desktop updater leaves optional mods alone. Use the current Setup EXE for mod updates and for players on `0.1.0-beta.1`.
+In-app installation requires a Windows build configured for `DirtNasty1/Watchkeeper`, a newer version tag, an uploaded `Watchkeeper-Windows-<version>.zip` with that exact name and a SHA-256 digest from GitHub. The maximum ZIP size for installation is 32 MiB.
+
+Starting with Beta 7, the newly installed app carries its own copy of the live tracking script. On restart after a successful update, the app can refresh an existing, enabled, unmodified copy installed by Setup. This also works when updating from Beta 5 or 6. The updater leaves UE4SS, automatic launch and other mods unchanged. Use the current Setup EXE for first-time installation, repairs, changes to game options and upgrades from `0.1.0-beta.1`.
 
 ## Discord install guide after publication and testing
 
 ```text
 **Install Watchkeeper for The Last Caretaker (Windows)**
 
-1. [Download Watchkeeper Setup for Windows](https://github.com/DirtNasty1/Watchkeeper/releases/download/v0.1.0-beta.6/Watchkeeper-Setup-0.1.0-beta.6.exe).
+1. [Download Watchkeeper Setup for Windows](https://github.com/DirtNasty1/Watchkeeper/releases/download/v0.1.0-beta.7/Watchkeeper-Setup-0.1.0-beta.7.exe).
 2. Close the game and Watchkeeper. Run the downloaded file and click **Install**. The default setup tracks your saves without mods.
 3. Click **Launch Watchkeeper**, then **Launch Game**. Start or load a world. Watchkeeper detects your first save or autosave.
 
@@ -73,9 +77,9 @@ Setup looks for your game in Steam and keeps a compatible UE4SS installation. If
 
 Click **Install** or **Apply changes**. Load your world and click the status in the top right of Watchkeeper. **Connected** under **Live tracking** confirms the link.
 
-**Upgrading to Beta 6?** For live tracking of small, loose and stacked boxes, close the game and Watchkeeper. Run Setup with **Live tracking** checked and click **Apply changes** to update the app and mod.
+**Updating from Beta 5 or 6?** Close the game and reopen Watchkeeper if needed. Click **Update available** or **Check for updates**, choose **Download & Install Update** and confirm. Keep the game closed until Watchkeeper restarts.
 
-**Updates**  Watchkeeper checks at startup and every 30 minutes. To update just the app, close the game and reopen Watchkeeper if needed. Click **Update available**, choose **Download & Install Update** and confirm.
+**Live tracking now updates with the app.** You can skip Setup for routine updates if Setup installed your mod and it’s still present, enabled and unmodified. Save-only installs stay save-only. The updater leaves UE4SS, automatic launch and custom mods unchanged.
 
 **Uninstall**  Close the game and Watchkeeper. Find Watchkeeper in Windows **Installed apps** and choose **Uninstall**. Your saves, settings and the shared UE4SS loader stay on your PC.
 

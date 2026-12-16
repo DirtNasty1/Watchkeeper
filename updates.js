@@ -70,7 +70,7 @@ function makeUpdateChecker({$,modal,icon,esc,get,set,canPrompt=()=>true}){
    ${offer?`<p class="updateSmall">${esc(text)}</p>
     <div class="updateChoice"><button type="button" class="primary updateInstall" data-action="installUpdate">${icon('download')}Download &amp; Install Update</button>${button('close','Later')}</div>
     <details><summary>More options</summary>
-    <p class="updateSmall">Watchkeeper keeps your layouts, settings and pins. ${setup?'Use Setup for mod updates or to change automatic launch.':'If the notes mention a mod update, install it separately from the Windows ZIP.'}</p>`:''}
+    <p class="updateSmall">Watchkeeper keeps your layouts, settings and pins. Custom scripts, UE4SS and automatic launch stay unchanged.${setup?' Use Setup to enable live tracking or change automatic launch.':''}</p>`:''}
    ${details?`
     ${offer?'':`<p class="updateSmall">${setup?'Close the game and Watchkeeper before running Setup.':'Close the game and Watchkeeper before replacing the app files. Keep your viewer profile to preserve layouts, settings and pins.'}</p>`}
     ${checksum?`<details><summary>SHA-256 for ${setup?'Setup':'the Windows ZIP'}</summary><code>${esc(checksum)}</code></details>`:''}
@@ -191,7 +191,7 @@ function makeUpdateChecker({$,modal,icon,esc,get,set,canPrompt=()=>true}){
     markSeen(latest.version,fixed);
    }
    display('Update available · v'+latest.version,offer
-    ?'Close the game first. After you confirm, Watchkeeper will verify the download, install it and restart.'
+    ?'Keep the game closed until Watchkeeper restarts. If you enabled live tracking through Setup, your unmodified tracking script updates too.'
     :latest.setup?'Download Setup to install this release.':'Download the Windows ZIP to install this release manually.',{release:latest});
   }
   else if(latest.version===version&&latest.setup)display('You’re up to date',
