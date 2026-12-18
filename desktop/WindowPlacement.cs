@@ -14,7 +14,7 @@ internal sealed class WindowPlacement {
     readonly Window window;
     readonly string path;
     readonly double scale;
-    bool maximized,fullScreen;
+    bool maximized,fullScreen,pendingMaximize;
 
     internal sealed class Saved {
         public string Display {get;set;}
@@ -79,14 +79,48 @@ internal sealed class WindowPlacement {
         window.Width=bounds.Width;window.Height=bounds.Height;
         window.Left=bounds.Left;window.Top=bounds.Top;
         maximized=saved.Maximized;
-        if(maximized)window.WindowState=WindowState.Maximized;
+        // Never set Maximized before the window exists. WPF refuses to show
+        // a maximized window without activating it (InvalidOperationException
+        // in Window.Show, Beta 7 and 8), and it would maximize on the main
+        // monitor rather than the saved one. A manual launch maximizes as
+        // soon as its window handle exists, before anything is drawn. An
+        // automatic launch must not take focus from the game, so it opens at
+        // the saved normal size and maximizes when the player first brings
+        // it up. Set ShowActivated before creating the placement.
+        if(maximized) {
+            pendingMaximize=true;
+            if(window.ShowActivated)window.SourceInitialized+=MaximizeOnCreation;
+            else window.Activated+=MaximizeOnActivation;
+        }
         var state=DependencyPropertyDescriptor.FromProperty(Window.WindowStateProperty,typeof(Window));
         EventHandler observe=(s,e)=>{
-            if(!fullScreen && window.WindowState!=WindowState.Minimized)
+            if(window.WindowState==WindowState.Maximized)pendingMaximize=false;
+            // Restoring from the taskbar or the shortcut activates the window
+            // before WPF reports the restored state. Maximize once it does.
+            else if(pendingMaximize && window.WindowState==WindowState.Normal && window.IsActive)
+                window.Dispatcher.BeginInvoke(new Action(ApplyPendingMaximize));
+            // Keep the saved preference while a maximize is still deferred,
+            // even if the window is shown, hidden and closed without focus.
+            if(!fullScreen && !pendingMaximize && window.WindowState!=WindowState.Minimized)
                 maximized=window.WindowState==WindowState.Maximized;
         };
         state.AddValueChanged(window,observe);
-        window.Closed+=(s,e)=>state.RemoveValueChanged(window,observe);
+        window.Closed+=(s,e)=>{
+            state.RemoveValueChanged(window,observe);
+            window.Activated-=MaximizeOnActivation;
+            window.SourceInitialized-=MaximizeOnCreation;
+        };
+    }
+    internal bool MaximizePending {get{return pendingMaximize;}}
+    void MaximizeOnCreation(object sender,EventArgs e) {ApplyPendingMaximize();}
+    void MaximizeOnActivation(object sender,EventArgs e) {ApplyPendingMaximize();}
+    void ApplyPendingMaximize() {
+        // Still minimized: wait until the window is restored.
+        if(!pendingMaximize || fullScreen || window.WindowState!=WindowState.Normal)return;
+        pendingMaximize=false;
+        window.Activated-=MaximizeOnActivation;
+        window.SourceInitialized-=MaximizeOnCreation;
+        window.WindowState=WindowState.Maximized;
     }
     internal void Restore() {
         if(window.WindowState==WindowState.Minimized)

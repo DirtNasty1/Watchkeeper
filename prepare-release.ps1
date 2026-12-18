@@ -189,6 +189,15 @@ if(!repo || api.repository(repo)!==repo || !api.valid(version) || !/^[0-9]/.test
     if ($LASTEXITCODE -ne 0) {throw 'Could not compile the dashboard shortcut tests.'}
     & $shortcutTest
     if ($LASTEXITCODE -ne 0) {throw 'Dashboard shortcut tests failed.'}
+    $crashTest = Join-Path $desktop 'TestCrashLog.exe'
+    $crashFlags = @('/nologo','/target:exe','/platform:x86','/define:CRASHLOG_TEST','/main:TestCrashLog')
+    foreach ($reference in 'System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Xaml.dll','WPF\PresentationCore.dll','WPF\PresentationFramework.dll','WPF\WindowsBase.dll') {
+        $crashFlags += "/reference:$fx\$reference"
+    }
+    & $compiler @crashFlags "/out:$crashTest" desktop\CrashLog.cs desktop\TestCrashLog.cs
+    if ($LASTEXITCODE -ne 0) {throw 'Could not compile the crash log tests.'}
+    & $crashTest
+    if ($LASTEXITCODE -ne 0) {throw 'Crash log tests failed.'}
     $desktopTests = @('TestLaunch','TestInstall')
     if (!$LocalTestOnly) {$desktopTests += 'TestSwap'}
     foreach ($test in $desktopTests) {

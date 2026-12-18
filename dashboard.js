@@ -4,8 +4,11 @@
 (function(root){
  const number=Number.isFinite;
  const count=n=>Number.isSafeInteger(n)&&n>=0&&n<1e9;
- const boxKey=id=>typeof id==='string'?id.replace(/(_C)_(?=\d+$)/,'$1'):'';
- const playerBox=id=>/^BP_Inventory_PlayerBox(?:_Large|_Small)?_C\d{1,20}$/.test(id);
+ const playerBox=id=>/^BP_Inventory_PlayerBox(?:_Large|_Small)?_C-?\d{1,20}$/.test(id);
+ function boxNumber(id){
+  const parts=/_C_?(-?)(\d{1,20})$/.exec(id);
+  return parts?parts[1]+parts[2].slice(-5):id.slice(-5);
+ }
  const title=id=>id.replace(/^DA_(?:(?:Material|Part|ItemLoot|Item|Consumable)_)?/,'')
   .replaceAll('_',' ').replace(/([a-z0-9])([A-Z])/g,'$1 $2').replace(/([A-Z])([A-Z][a-z])/g,'$1 $2').trim()||id;
  function contents(input){
@@ -29,6 +32,7 @@
   return {live:true,usedSlots,maxSlots,weight,maxWeight};
  }
  function merge(saved,snapshot,savedBoat,pose){
+  const {boxKey}=root.Deck;
   const frame=root.Deck.inventoryFrame(snapshot,pose);
   const classify=inventory=>root.Deck.classify(inventory,savedBoat,frame);
   if(!snapshot)return classify(saved);
@@ -44,7 +48,7 @@
    if(!items||old?.live)continue;
    const positioned=number(row.x)&&number(row.y)&&Math.abs(row.x)<20000&&Math.abs(row.y)<20000;
    const name=(typeof row.name==='string'&&row.name.replace(/[\x00-\x1f\x7f-\x9f<>\u202a-\u202e\u2066-\u2069]/g,'').trim().slice(0,110))||old?.name||
-    ((id.includes('_Large')?'Large box #':id.includes('_Small')?'Small box #':'Storage box #')+id.match(/\d{1,5}$/)[0]);
+    ((id.includes('_Large')?'Large box #':id.includes('_Small')?'Small box #':'Storage box #')+boxNumber(id));
    // Before Beta 6, both a loose box and one attached to shore reported
    // false. Only reconsider an older reading with independent save evidence.
    const legacyLoose=snapshot.storageVersion==null&&row.aboard===false&&old?.loose===true&&!!frame;
@@ -62,7 +66,7 @@
   if(!any&&!backpack)return classify(saved);
   const names=new Map();
   for(const b of rows.values())names.set(b.name,(names.get(b.name)||0)+1);
-  const boxes=[...rows.values()].map(b=>names.get(b.name)>1?{...b,name:b.name+' #'+b.id.slice(-5)}:b);
+  const boxes=[...rows.values()].map(b=>names.get(b.name)>1?{...b,name:b.name+' #'+boxNumber(b.id)}:b);
   return classify({boxes,pack,backpack:backpack||saved?.backpack||null});
  }
  function capacity(row){

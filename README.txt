@@ -2,8 +2,8 @@ WATCHKEEPER  |  The Last Caretaker
 Windows companion, beta
 
 INSTALL
-1. Download Watchkeeper-Setup-0.1.0-beta.7.exe under Assets.
-   https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.7
+1. Download Watchkeeper-Setup-0.1.0-beta.9.exe under Assets.
+   https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.9
 2. Close The Last Caretaker and Watchkeeper, then run Setup. The default installation reads your saves without any mods. For live tracking or automatic launch, see the optional steps below.
 3. Choose Install, then Launch Watchkeeper. Click Launch Game to start The Last Caretaker through Steam. Start a new game or load a world and check Save source using the top-right status button.
 

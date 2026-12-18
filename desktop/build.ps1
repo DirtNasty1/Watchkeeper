@@ -116,6 +116,7 @@ foreach($file in 'chart.js','mark.svg','ship.svg','ports.js','style.css','helm.j
 foreach($file in 'feedback-model.js','feedback.js','feedback.css','hotkey.js'){$arguments+="/resource:$work\$file,$file"}
 $arguments+="$PSScriptRoot\DashboardHotkey.cs"
 $arguments+="$PSScriptRoot\WindowPlacement.cs"
+$arguments+="$PSScriptRoot\CrashLog.cs"
 foreach($file in 'app.js','index.html'){$arguments+="/resource:$PSScriptRoot\$file,$file"}
 $arguments+="/resource:$PSScriptRoot\parser\voyage.js,voyage.js"
 $arguments+="/resource:$work\optional\Watchkeeper\Scripts\main.lua,Watchkeeper.Live.lua"

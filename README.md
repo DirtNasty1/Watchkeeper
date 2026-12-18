@@ -53,7 +53,7 @@ Select **Locate on ship** to see the box from above and from the side.
 
 ## Install the Windows app
 
-1. Under **Assets** on the [Windows beta release](https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.7), download **`Watchkeeper-Setup-0.1.0-beta.7.exe`**. This is the only Watchkeeper file you need.
+1. Under **Assets** on the [Windows beta release](https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.9), download **`Watchkeeper-Setup-0.1.0-beta.9.exe`**. This is the only Watchkeeper file you need.
 2. Close The Last Caretaker and Watchkeeper. Run Setup. Leave the two game options off to use the map and dashboard from saves, or [enable live tracking](#add-live-tracking).
 3. Click **Install**, then **Launch Watchkeeper**. Choose **Launch Game** at the top right to start The Last Caretaker through Steam. Load your world, click the status button and check **Save source**.
 

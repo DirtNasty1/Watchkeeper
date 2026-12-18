@@ -252,6 +252,9 @@ internal static class Voyage
 // the WebView assemblies in the installation directory.
 internal static class Entry {
     [STAThread] public static void Main(string[] args) {
+        // Console modes are used by scripts and tests: record, never prompt.
+        bool console=args.Length==1 && (args[0]=="--state" || args[0]=="--update-info");
+        CrashLog.Install(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Watchkeeper","Logs"),args,!console);
         if(!UpdateSwap.TryApply(args)) Watchkeeper.RunApplication(args);
     }
 }
@@ -286,7 +289,9 @@ class Watchkeeper:Window
         Background=new SolidColorBrush(Color.FromRgb(9,23,31));
         MinWidth=750;MinHeight=510;Width=1380;Height=860;
         WindowStartupLocation=WindowStartupLocation.Manual;
-        ShowActivated=false;
+        // Manual launches come to the front and can open maximized. Game
+        // launches leave keyboard focus with the game.
+        ShowActivated=!automaticStart;
         placement=new WindowPlacement(this,Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Watchkeeper","window.json"));
         Content=view;
@@ -314,6 +319,7 @@ class Watchkeeper:Window
                     try{
                         if(gameSession!=null || candidate.SessionId!=session || candidate.HasExited) continue;
                         candidate.Exited+=delegate{
+                            CrashLog.Step("game exited");
                             if(!Dispatcher.HasShutdownStarted)
                                 Dispatcher.BeginInvoke(new Action(delegate{if(IsLoaded) Close();}));
                         };
@@ -325,15 +331,19 @@ class Watchkeeper:Window
                 if(gameSession!=null) return;
             }
             // The game can quit before the map has finished starting.
+            CrashLog.Step("game not running; closing");
             Close();
         }catch(System.ComponentModel.Win32Exception){ /* Keep manual control if Windows denies the query. */ }
     }
     async void OnLoaded(object sender,RoutedEventArgs e){
         try{
+            CrashLog.Step("starting WebView2");
             env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Watchkeeper","Viewer"));
             if(!IsLoaded) return;
+            CrashLog.Step("WebView2 environment ready: "+env.BrowserVersionString);
             await view.EnsureCoreWebView2Async(env);
             if(!IsLoaded) return;
+            CrashLog.Step("WebView2 control ready");
             var core=view.CoreWebView2;
             dashboardKey=new DashboardHotkey(this,()=>{hideAttempts=0;view.Focus();},
                 ()=>!IsLoaded || installing || UpdateSwap.AwaitingStartup,
@@ -359,7 +369,9 @@ class Watchkeeper:Window
                 if(!IsLoaded || core.Source!=Origin)return;
                 try {
                     const string ready="typeof makeUpdateChecker==='function' && typeof window.decodeVoyage==='function' && window.watchkeeperReady===true && !!document.querySelector('#checkUpdates')";
+                    CrashLog.Step("page loaded: "+(a.IsSuccess?"success":"error "+a.WebErrorStatus));
                     if(a.IsSuccess && await core.ExecuteScriptAsync(ready)=="true"){
+                        CrashLog.Ready("viewer ready");
                         // Ordinary launches and failed viewer starts must not touch
                         // the game. Signal the helper before any notice or retry.
                         if(UpdateSwap.StartupComplete()) {
@@ -372,7 +384,9 @@ class Watchkeeper:Window
                 if(IsLoaded && UpdateSwap.AwaitingStartup) _=Dispatcher.BeginInvoke(new Action(Close));
             };
             core.Navigate(Origin);
-        }catch(Exception ex){if(IsLoaded){
+        }catch(Exception ex){
+            CrashLog.Step("viewer failed to start: "+ex.GetType().FullName+": "+ex.Message);
+            if(IsLoaded){
             if(!UpdateSwap.AwaitingStartup) MessageBox.Show("Unable to open the chart. "+ex.Message,"Watchkeeper");
             Close();
         }}
@@ -562,8 +576,19 @@ class Watchkeeper:Window
                 if(!args.Contains("--game-start")) show.Set();
                 return;
             }
+            CrashLog.BeginStartup();
             var app=new Application();
+            app.DispatcherUnhandledException+=(s,e)=>CrashLog.Dispatcher(e.Exception);
+            CrashLog.Ping=timeout=>{
+                var done=new ManualResetEventSlim();
+                app.Dispatcher.BeginInvoke(new Action(done.Set));
+                return done.Wait(timeout);
+            };
+            CrashLog.Step("creating window");
             var window=new Watchkeeper(args.Contains("--game-start"));
+            CrashLog.Step("window created: "+window.WindowState+(window.placement.MaximizePending?", maximize after first activation":"")+
+                ", activated on show: "+(window.ShowActivated?"yes":"no"));
+            window.ContentRendered+=delegate{CrashLog.Step("window shown: "+window.WindowState);};
             if(args.Contains("--game-start")) window.ContentRendered+=delegate{window.FollowSession();};
             var wake=ThreadPool.RegisterWaitForSingleObject(show,delegate(object state,bool timedOut){
                 if(app.Dispatcher.HasShutdownStarted) return;
@@ -579,6 +604,7 @@ class Watchkeeper:Window
                 }));
             },null,Timeout.Infinite,false);
             try {app.Run(window);} finally {wake.Unregister(null);}
+            CrashLog.Step("closed");
         }
     }
 }
