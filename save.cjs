@@ -288,7 +288,7 @@ function bargeName(b, boatAt) {
     const actor = tag(b, boatAt + boatClass.length);
     if (actor.name !== 'ActorName' || actor.types[0] !== 'NameProperty') return null;
     const id = word(actor.data, 0).name;
-    return /^BP_Boat_Barge_C_?\d{1,20}$/.test(id) ? id : null;
+    return /^BP_Boat_Barge_C_?-?\d{1,20}$/.test(id) ? id : null;
   } catch { return null; }
 }
 
@@ -337,7 +337,7 @@ function boxAttachment(b, classEnd, boatName) {
           return shipLocal ? {aboard:true, shipLocal} : {aboard:true};
         }
         // A stacked box's transform is relative to its parent box, not the barge.
-        const stack = /^PersistentLevel\.(BP_Inventory_PlayerBox(?:_Large|_Small)?_C)_?(\d{1,20})\.[A-Za-z_]\w{0,127}$/.exec(path);
+        const stack = /^PersistentLevel\.(BP_Inventory_PlayerBox(?:_Large|_Small)?_C)_?(-?\d{1,20})\.[A-Za-z_]\w{0,127}$/.exec(path);
         if (stack) return {aboard:null, parentBox:stack[1] + stack[2]};
         return path === 'PersistentLevel.WorldStaticActor.Box' ? {aboard:false} : null;
       }
@@ -371,7 +371,8 @@ function readInventory(b, boatName) {
         const actor = properties(b, classEnd);
         const id = word(actor.fields.ActorName, 0).name;
         const cls = b.toString('latin1', at + 1, p);
-        if (!id.startsWith(cls) || !/^_?\d{1,20}$/.test(id.slice(cls.length))) continue;
+        // The separator is optional. A minus sign belongs to the actor ID.
+        if (!id.startsWith(cls) || !/^_?-?\d{1,20}$/.test(id.slice(cls.length))) continue;
         p = actor.next;
         const inv = inventoryComponent(actor.fields.ComponentData, player);
         if (!inv) continue;
@@ -393,7 +394,10 @@ function readInventory(b, boatName) {
   const labels = new Map();
   for (const box of boxes.values()) labels.set(box.name, (labels.get(box.name) || 0) + 1);
   for (const box of boxes.values()) {
-    if (labels.get(box.name) > 1) box.name += ' #' + box.id.slice(-5);
+    if (labels.get(box.name) > 1) {
+      const [,sign,digits] = /_C_?(-?)(\d{1,20})$/.exec(box.id);
+      box.name += ' #' + sign + digits.slice(-5);
+    }
   }
   return {boxes:[...boxes.values()], backpack, pack};
 }

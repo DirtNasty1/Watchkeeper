@@ -11,7 +11,7 @@ $sourceFiles = @(
     'package.json','package-lock.json','package-source.ps1','settings.example.json',
     'release.js','updates.js','updates.css','test-release.cjs','test-updates.cjs',
     'feedback-model.js','feedback.js','feedback.css','test-feedback.cjs',
-    'hotkey.js','desktop/DashboardHotkey.cs','desktop/TestHotkey.cs','desktop/WindowPlacement.cs',
+    'hotkey.js','desktop/DashboardHotkey.cs','desktop/TestHotkey.cs','desktop/WindowPlacement.cs','desktop/CrashLog.cs','desktop/TestCrashLog.cs',
     'prepare-release.ps1','.github/workflows/release.yml','.github/workflows/verify-decoder.yml','RELEASES.md','release-notes.md',
     'app.js','chart.js','helm.js','dashboard.js','cargo.js','ports.js','style.css','cargo.css','deck.js','deck.css',
     'layout-grid.js','layout.js','layout.css','layout-panels.css','test-layout-grid.cjs',

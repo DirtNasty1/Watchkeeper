@@ -77,6 +77,23 @@ test('Live actor spelling variants preserve saved routing IDs, names, and attach
  assert.notEqual(moved.boxes[0].name,moved.boxes[1].name);
 });
 
+test('Signed box IDs match across save, live, stack and deck without losing the sign',()=>{
+ const base='BP_Inventory_PlayerBox_C',negative=base+'_-78231',child='BP_Inventory_PlayerBox_Small_C-2';
+ const original={boxes:[saved.boxes[0],{...saved.boxes[0],id:negative,name:'Spare'}]};
+ const result=merge(original,{boxes:[
+  {id:base+'-78231',items:[wire(6)],aboard:true},
+  {id:negative,items:[wire(10)],aboard:true},
+  {id:child,items:[],parentBox:base+'_-78231'},
+  ...['--1','-_1','-','-9x','-'+'5'.repeat(21)].map(s=>({id:base+s,items:[],aboard:true}))
+ ]});
+ assert.equal(result.boxes.length,3);
+ assert.equal(getBox(result,negative).items[0].count,6);
+ assert.equal(getBox(result,negative).name,'Spare');
+ assert.deepEqual(getBox(result,ship),saved.boxes[0]);
+ assert.equal(getBox(result,child).aboard,true);
+ assert.equal(Deck.model(base+'-78231',result,{inventory:original}).box.id,negative);
+});
+
 test('A small box keeps its saved identity when live, even with the same number as a standard box',()=>{
  const id='BP_Inventory_PlayerBox_Small_C_78231';
  const input={boxes:[...saved.boxes,{id,name:'Cables',aboard:true,items:[wire(3)]}]};

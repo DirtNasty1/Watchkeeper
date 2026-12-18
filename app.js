@@ -107,8 +107,8 @@ function cargoMarker(box){
  return {x:box.x,y:box.y,boxId:box.id,name:'Box · '+box.name,cat:'Storage',color:'#80c9fa',hint:box.livePosition?'Live box location from the current game.':'Last saved position. Boxes aboard a moving vessel may have moved.'};
 }
 function boxById(id){
- const canonical=value=>String(value).replace(/(_C)_(?=\d+$)/,'$1');
- return inventory?.boxes?.find(b=>canonical(b.id)===canonical(id));
+ const key=Deck.boxKey(id);
+ return inventory?.boxes?.find(b=>Deck.boxKey(b.id)===key);
 }
 function refreshLocator(){
  if(!locator)return;

@@ -4,7 +4,8 @@
  const finite=Number.isFinite;
  const position=p=>p&&finite(p.x)&&finite(p.y);
  const valid=p=>p&&finite(p.forward)&&finite(p.starboard)&&Math.abs(p.forward)<50&&Math.abs(p.starboard)<25;
- const idKey=id=>String(id).replace(/(_C)_(?=\d+$)/,'$1');
+ // Saves and the live reader may differ by an underscore, never by the sign.
+ const idKey=id=>typeof id==='string'?id.replace(/(_C)_(?=-?\d{1,20}$)/,'$1'):'';
  const heading=frame=>finite(frame?.vessel?.yaw)?frame.vessel.yaw:frame?.boat?.yaw;
  // World X and Y use chart cells (100 metres). Z and attachments use metres.
  // Rotate into the vessel frame. Positive Y is starboard, positive X is forward.
@@ -209,5 +210,5 @@
    <div class="deckNote">Schematic only. Heights are approximate.</div>
   </div></div>`;
  }
- root.Deck={model,render,local,direction,inventoryFrame,classify};
+ root.Deck={model,render,local,direction,inventoryFrame,classify,boxKey:idKey};
 })(typeof window==='object'?window:globalThis);

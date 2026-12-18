@@ -156,6 +156,22 @@ const ashore = 'PersistentLevel.WorldStaticActor.Box';
 // Eleven standard/large boxes plus 25 small ones previously appeared as 11.
 const smallType = 'BP_Inventory_PlayerBox_Small_C';
 const smallBox = suffix => actor(smallType,suffix,[component(1,itemMap([[wire,2]]),translated('Container'))]);
+// Some worlds assign a negative suffix to every player-built container.
+// Preserve the sign and keep world loot and invalid identifiers excluded.
+const signedBarge=actor('BP_Boat_Barge_C','-23',[]);
+const signedShip=withActors(signedBarge,
+  attached(onBoat.replace('C23','C-23')),actor(boxType,'-12345',[component(1,cargo,literal('Metal'))]),
+  attached(ashore),box,
+  attached(ashore),smallBox('_-42'),
+  attached(ashore),actor('BP_Inventory_PlayerBox_C','-1',[component(1,itemMap([]),literal('Empty'))]),
+  attached(ashore),actor('BP_Inventory_Container_Small_C','-1',[component(1,cargo,literal('Loot'))])).inventory;
+assert.deepEqual(signedShip.boxes.map(b=>[b.id,b.aboard,b.usedSlots]),[
+  [boxType+'-12345',true,3],[boxType+'12345',false,3],
+  [smallType+'_-42',false,1],['BP_Inventory_PlayerBox_C-1',false,0]]);
+for (const suffix of ['-','--1','-_1','_--1','1-2','+1','-1abc','-'+'8'.repeat(21)]) {
+  assert.equal(withActors(smallBox(suffix)).inventory,null);
+}
+assert.equal(withActors(smallBox('_-'+'8'.repeat(20))).inventory.boxes.length,1);
 const mixedShip = withActors(barge,
   ...Array.from({length:36},(_,i)=>[attached(onBoat),i<11?
     actor(i%2?boxType:'BP_Inventory_PlayerBox_C',String(100+i),[component(1,itemMap([]),translated('Container'))]):
@@ -210,10 +226,10 @@ assert(stackedInventory.boxes.every(b=>b.aboard&&b.estimatedAboard));
 assert.equal(Deck.model(stackedInventory.boxes[0].id,stackedInventory,stackedSave).target.forward,0);
 assert.equal(stackedSave.inventory.boxes[0].aboard,null);
 for (const type of ['BP_Inventory_PlayerBox_C',smallType,boxType]) {
-  for (const suffix of ['76','_76']) {
+  for (const suffix of ['76','_76','-76','_-76']) {
     const parent = 'PersistentLevel.' + type + suffix + '.Mesh_1';
     const [child,other] = withActors(barge,parentWithOffset(parent,local),box,empty).inventory.boxes;
-    assert.deepEqual(child,{...storage.boxes[0],parentBox:type+'76'});
+    assert.deepEqual(child,{...storage.boxes[0],parentBox:type+suffix.replace('_','')});
     assert.deepEqual(other,storage.boxes[1]);
   }
 }

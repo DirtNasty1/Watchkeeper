@@ -30,9 +30,9 @@ local dock={IsValid=constant(true),GetFullName=constant("WorldStaticActor /Game/
     GetFName=fname("WorldStaticActor"),GetAttachParentActor=constant(nil)}
 local byClass,byName={},{}
 local invClass=class("Inventory",{Items="Map"})
-local function add(size,id,parent)
+local function add(size,id,parent,suffix)
     local typeName="BP_Inventory_PlayerBox"..size.."_C"
-    local name=typeName..(id%2==0 and "_" or "")..id
+    local name=typeName..(suffix or (id%2==0 and "_" or "")..id)
     local path="/Game/Test:PersistentLevel."..name
     local inv={GetFName=fname("BoxInventory"),IsValid=constant(true),GetClass=constant(invClass),Items={}}
     if id%2==1 then inv.Items[1]={AssetName="DA_Material_Iron",Data={ItemCount=3}} end
@@ -114,4 +114,26 @@ local unavailable=reader(nil,ship,world,ship,26)
 assert(unavailable.boat==nil and index(unavailable)[topId].aboard, "Keep attachment without guessing yaw")
 ship.K2_GetActorRotation=constant({Yaw=0/0})
 assert(reader(nil,ship,world,ship,28).boat==nil)
+
+-- A signed save name can differ from the runtime name. Preserve its sign
+-- when joining a stack, even with the opposite ID already on the ship.
+local signedBase=add("_Large",48000,ship)
+signedBase.GetActorSaveName=constant("BP_Inventory_PlayerBox_Large_C_-49000")
+local signedMiddle=add("",-47001,signedBase)
+add("_Small",-47002,signedMiddle)
+local limit="12345678901234567890"
+add("",48001,ship,"-"..limit)
+for i,suffix in ipairs({"-", "_-", "--1", "-_1", "+1", "__-1", "-1x", "-"..limit.."1"}) do
+    add("",48010+i,ship,suffix)
+end
+local signed=reader(nil,ship,world,ship,34)
+assert(#signed.boxes==#moving.boxes+4, "Accept only signed or unsigned IDs with 1 to 20 digits")
+local ids=index(signed)
+local bottom="BP_Inventory_PlayerBox_Large_C-49000"
+local center="BP_Inventory_PlayerBox_C-47001"
+local upper="BP_Inventory_PlayerBox_Small_C-47002"
+assert(ids[bottom].aboard and ids[baseId] and not ids.BP_Inventory_PlayerBox_Large_C48000)
+assert(ids[center].parentBox==bottom and ids[center].items[1].count==3 and ids[midId])
+assert(ids[upper].aboard and ids[upper].parentBox==center and ids[topId])
+assert(ids["BP_Inventory_PlayerBox_C-"..limit], "Retain all digits without converting to a number")
 print("Ship storage fixtures passed")

@@ -302,10 +302,11 @@ do
     local boxClasses = {"BP_Inventory_PlayerBox_C","BP_Inventory_PlayerBox_Large_C","BP_Inventory_PlayerBox_Small_C"}
     local function isBox(id)
         if type(id) ~= "string" then return end
-        local class, suffix = id:match("^(.-_C)_?(%d+)$")
-        if not suffix or #suffix > 20 then return end
+        -- The separator is optional, but the sign is part of the box identity.
+        local class, sign, digits = id:match("^(.-_C)_?(%-?)(%d+)$")
+        if not digits or #digits > 20 then return end
         for _, name in ipairs(boxClasses) do
-            if class == name then return class .. suffix end
+            if class == name then return class .. sign .. digits end
         end
     end
     local function boxId(actor)

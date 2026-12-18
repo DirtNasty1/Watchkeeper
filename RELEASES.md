@@ -17,7 +17,7 @@ Players can submit public reports to [Watchkeeper Issues](https://github.com/Dir
 ## Make a draft
 
 1. Review the source at the root of the public repository, including both workflows under `.github/workflows`. Keep local settings, generated binaries, game files, profiles and saves out of Git.
-2. Choose a version higher than every published build. For example, after `0.1.0-beta.6`, run `npm.cmd version 0.1.0-beta.7 --no-git-tag-version --ignore-scripts` to update both package files. Never reuse a published version.
+2. Choose a version higher than every published build. For example, after `0.1.0-beta.8`, run `npm.cmd version 0.1.0-beta.9 --no-git-tag-version --ignore-scripts` to update both package files. Never reuse a published version.
 3. Update the version, tag link and Setup filename in the player guides and Discord post. Start `release-notes.md` with `## Patch notes` and a short list of changes for players. Use `## Updating` to end the in-app patch notes and begin the instructions. Include the Setup and ZIP filenames and first-time installation steps. Explain any special steps for UE4SS or automatic launch and include the tested game and loader versions when known. Commit and push the reviewed changes to the default branch.
 4. On GitHub open **Actions**, choose **Draft Windows release**, click **Run workflow**, select the default branch and run it. Only the public repository's default branch is eligible. No personal token is required.
 5. Open **Releases** and inspect the draft after the run succeeds. The job targets the exact commit it tested, reads its version, creates a draft for `v<version>` and checks the prerelease box for beta versions. Pushing commits alone does not publish updates.
@@ -66,7 +66,7 @@ Starting with Beta 7, the newly installed app carries its own copy of the live t
 ```text
 **Install Watchkeeper for The Last Caretaker (Windows)**
 
-1. [Download Watchkeeper Setup for Windows](https://github.com/DirtNasty1/Watchkeeper/releases/download/v0.1.0-beta.7/Watchkeeper-Setup-0.1.0-beta.7.exe).
+1. [Download Watchkeeper Setup for Windows](https://github.com/DirtNasty1/Watchkeeper/releases/download/v0.1.0-beta.9/Watchkeeper-Setup-0.1.0-beta.9.exe).
 2. Close the game and Watchkeeper. Run the downloaded file and click **Install**. The default setup tracks your saves without mods.
 3. Click **Launch Watchkeeper**, then **Launch Game**. Start or load a world. Watchkeeper detects your first save or autosave.
 
