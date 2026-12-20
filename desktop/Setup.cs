@@ -12,7 +12,7 @@ internal static class SetupProgram {
         bool remove=args.Length==1 && args[0]=="--uninstall";
         if(args.Length!=0 && !verify && !remove)return 2;
         try {
-            if(verify) {SetupEngine.Payload();SetupGame.VerifyLoader();return 0;}
+            if(verify) {SetupEngine.Payload();SetupEngine.ReporterBytes();SetupGame.VerifyLoader();return 0;}
             // Windows locks a running executable. Start the maintenance UI
             // from a fresh user temp file so the installed copy can be removed.
             if(SetupEngine.Same(SetupEngine.Self,SetupEngine.Maintenance)) {

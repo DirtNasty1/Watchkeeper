@@ -16,16 +16,18 @@ internal static class TestSetup {
         return bin;
     }
     static void Link(bool desktop,bool expected) {
-        var path=SetupShell.PathFor(desktop);
+        Link(SetupShell.PathFor(desktop),SetupEngine.Exe,expected,desktop?"desktop shortcut":"Start menu shortcut");
+    }
+    static void Link(string path,string program,bool expected,string label) {
         Check(Path.GetFullPath(path).StartsWith(SetupEngine.TestRoot+@"\",StringComparison.OrdinalIgnoreCase),"shortcut outside fixture");
-        Check(File.Exists(path)==expected,desktop?"desktop shortcut":"Start menu shortcut");
+        Check(File.Exists(path)==expected,label);
         if(!expected)return;
         // Open the shortcut as data. Never execute its target.
         dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
         dynamic link=null;
         try {
             link=shell.CreateShortcut(path);
-            Check(SetupEngine.Same((string)link.TargetPath,SetupEngine.Exe) &&
+            Check(SetupEngine.Same((string)link.TargetPath,program) &&
                 String.IsNullOrEmpty((string)link.Arguments),"shortcut target");
         } finally {
             if(link!=null)Marshal.FinalReleaseComObject(link);
@@ -38,6 +40,48 @@ internal static class TestSetup {
         Check(SetupEngine.HasDesktopShortcut==desktop && SetupEngine.HasLive==live && SetupEngine.HasAutoOpen==auto,"saved options");
         Link(false,installed);
         Link(true,desktop);
+        // The problem reporter and its Start menu entry come and go with the app.
+        Check(File.Exists(SetupEngine.Reporter)==installed,"problem reporter file");
+        if(installed)Check(File.ReadAllBytes(SetupEngine.Reporter).SequenceEqual(SetupEngine.ReporterBytes()),"problem reporter bytes");
+        Link(SetupShell.ReporterPath(),SetupEngine.Reporter,installed,"problem report shortcut");
+    }
+    // Beta 9 Setup, then the Update button to a version whose Watchkeeper.exe
+    // placed the reporter: the receipt does not list it. Repair and uninstall
+    // by the new Setup must still handle it; a foreign shortcut is kept.
+    static void ReporterAfterUpdate() {
+        SetupEngine.Install(false,false,false,null,false);
+        State(true,false,false,false);
+        var receipt=Path.Combine(SetupEngine.Folder,"setup.json");
+        var record=SetupReceipt.Read(receipt);
+        Check(record.App.Contains(SetupEngine.ReporterExe),"receipt lists the reporter");
+        record.App=record.App.Where(n=>n!=SetupEngine.ReporterExe).ToArray();
+        File.WriteAllBytes(receipt,record.Encode());
+        SetupEngine.Uninstall();
+        State(false,false,false,false);
+        Check(!Directory.Exists(SetupEngine.Folder),"app folder left behind");
+
+        // A player's own file with the reporter's name is not removed.
+        SetupEngine.Install(false,false,false,null,false);
+        record=SetupReceipt.Read(receipt);
+        record.App=record.App.Where(n=>n!=SetupEngine.ReporterExe).ToArray();
+        File.WriteAllBytes(receipt,record.Encode());
+        File.WriteAllText(SetupEngine.Reporter,"not a program");
+        SetupEngine.Uninstall();
+        Check(File.ReadAllText(SetupEngine.Reporter)=="not a program","unknown file removed");
+        File.Delete(SetupEngine.Reporter);
+        SetupFiles.RemoveEmpty(SetupEngine.Folder);
+
+        // Someone else's shortcut with the same name: a warning, never a failure.
+        var link=SetupShell.ReporterPath();
+        Directory.CreateDirectory(Path.GetDirectoryName(link));
+        File.WriteAllText(link,"other");
+        var warning=SetupEngine.Install(false,false,false,null,false);
+        Check(File.ReadAllText(link)=="other" && File.Exists(SetupEngine.Reporter) && SetupEngine.IsInstalled,"foreign shortcut blocked install");
+        Check(warning.Contains("problem report"),"no warning for the foreign shortcut: "+warning);
+        SetupEngine.Uninstall();
+        Check(File.ReadAllText(link)=="other" && !File.Exists(SetupEngine.Reporter),"foreign shortcut removed");
+        File.Delete(link);
+        Console.WriteLine("Problem reporter installation, repair, unlisted reporter removal and foreign shortcut passed.");
     }
     static void Mod(string bin,string mod,bool present) {
         var root=Path.Combine(bin,@"ue4ss\Mods",mod);
@@ -193,6 +237,8 @@ internal static class TestSetup {
             LoaderConsent();
             SetupEngine.TestRoot=Path.Combine(temp,"bundled");
             BundledInstall();
+            SetupEngine.TestRoot=Path.Combine(temp,"reporter");
+            ReporterAfterUpdate();
             Check(!Directory.EnumerateFiles(temp,".wk-*",SearchOption.AllDirectories).Any(),"leftover transaction files");
             return 0;
         } catch(Exception ex) {

@@ -100,7 +100,7 @@ function launch(overrides={}){
   fields.set('[data-action=pin]',new Field('pin'));
   const sandbox=vm.createContext({...globals,...overrides});
   sandbox.window=sandbox;
-  for(const file of ['ports.js','helm.js','dashboard.js','deck.js','layout-grid.js','layout.js','release.js','updates.js','feedback-model.js','feedback.js','hotkey.js','app.js'])
+  for(const file of ['ports.js','helm.js','dashboard.js','deck.js','layout-grid.js','layout.js','release.js','updates.js','feedback-model.js','report-model.js','feedback.js','hotkey.js','app.js'])
     vm.runInContext(read(file),sandbox,{filename:file});
   return sandbox;
 }

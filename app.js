@@ -44,7 +44,7 @@ const key=s=>s.replace(/[^A-Za-z0-9]/g,'').toLowerCase();
 const questName=id=>id.replace(/^DA_Quest_/i,'').replace(/^(?:(?:main|new|cu\d+)_)+/i,'').replace(/_Quest$/i,'').replace(/_/g,' ').replace(/([a-z])([A-Z])/g,'$1 $2');
 const aliases={echointheruins:'echoesinthegrave',echoesintheruins:'echoesinthegrave',seedofthefuture:'seedsofthefuture',nextstepofevolution:'thenextstepofevolution',earthisthecradleofhumanity:'earthisthecradleofhumanitybutwecannotstay',councilofhumans:'thecouncilofhumanity',habitatcommittee:'seatsofcare',sharkquest:'omeganursery'};
 const guideFor=id=>{let k=key(questName(id));return MISSIONS.find(m=>key(m[0])===(aliases[k]||k))};
-let data=null,live=null,state=null,slot=null,preferred=get('slot',''),paused=get('paused',false),problem='',offline=false;
+let data=null,live=null,state=null,slot=null,preferred=get('slot',''),paused=get('paused',false),problem='',offline=false,saveError='';
 let book=get('notes',{pins:[],marks:{},steps:{},target:'',qnotes:{}}),options=get('options',{reveal:true,labels:true,quests:true,trail:true,cleared:true}),hide=new Set(get('hide',['Node','Gyro']));
 let ports=[],journal=[],active=[],trail=[],tab='chart',selection='',detail='',qFilter='active',logFilter='notes',adding=false,pendingPin=null,first=true,popup='',pageQuery='',lastTag='',cooldown=0;
 
@@ -597,7 +597,7 @@ function syncModal(){
 const updates=makeUpdateChecker({$,modal,icon,esc,get,set,canPrompt:()=>
  !document.hidden&&!layout.editing&&!popup&&!adding&&!launching&&!$('#locator').open&&
  !$('#layoutPicker').open&&!document.activeElement?.matches?.('input,textarea,select,[contenteditable]')});
-const feedback=makeFeedback({$,modal,icon});
+const feedback=makeFeedback({$,modal,icon,context:()=>WatchkeeperReport.context({get,state,data,live,slot,problem,saveError,offline})});
 const dashboardKey=makeDashboardHotkey({$,modal,icon,get,set,toast});
 $('#dialog').oncancel=e=>{if(updates.installing)e.preventDefault()};
 const actions={
@@ -769,10 +769,11 @@ async function poll(){
     if(!r.ok||!snapshot.player)throw Error(snapshot.error||'Unreadable save');
     if(choice!==preferred){retry=true;return}
     const update=!!slot;
-    lastTag=next.tag;data=snapshot;slot=next;problem='';cooldown=0;
+    lastTag=next.tag;data=snapshot;slot=next;problem='';saveError='';cooldown=0;
     full=true;
     if(update)toast('Loaded '+next.label+' · '+stamp(next.at))
    }catch(err){
+    saveError=String(err?.message||err||'');
     problem=slot?'Read failed · Last good save shown':'Could not load save · Check connection';cooldown=Date.now()+10000;
    }
   }

@@ -10,7 +10,13 @@ $sourceFiles = @(
     '.gitattributes','.gitignore','LICENSE','README.md','README.txt','THIRD_PARTY.md',
     'package.json','package-lock.json','package-source.ps1','settings.example.json',
     'release.js','updates.js','updates.css','test-release.cjs','test-updates.cjs',
-    'feedback-model.js','feedback.js','feedback.css','test-feedback.cjs',
+    'feedback-model.js','feedback.js','feedback.css','test-feedback.cjs','report-model.js','test-report.cjs',
+    'desktop/ReportRedactor.cs','desktop/ReportDiagnostics.cs','desktop/ReportPackage.cs','desktop/TestReport.cs',
+    'desktop/ReporterCore.cs','desktop/ReporterWindow.cs','desktop/ReporterInstall.cs','desktop/ReporterShortcut.cs','desktop/TestReporter.cs',
+    'desktop/ReportSubmit.cs','desktop/TestSubmit.cs','desktop/ReportImages.cs',
+    'relay/README.md','relay/package.json','relay/wrangler.toml','relay/src/config.js','relay/src/discord.js','relay/src/gate.js',
+    'relay/src/relay.js','relay/src/report.js','relay/src/image.js','relay/src/worker.js','relay/src/zip.js',
+    'relay/test/dev-server.mjs','relay/test/fake.mjs','relay/test/test-relay.mjs',
     'hotkey.js','desktop/DashboardHotkey.cs','desktop/TestHotkey.cs','desktop/WindowPlacement.cs','desktop/CrashLog.cs','desktop/TestCrashLog.cs',
     'prepare-release.ps1','.github/workflows/release.yml','.github/workflows/verify-decoder.yml','RELEASES.md','release-notes.md',
     'app.js','chart.js','helm.js','dashboard.js','cargo.js','ports.js','style.css','cargo.css','deck.js','deck.css',
@@ -56,7 +62,7 @@ try {
             }
             $data = [IO.File]::ReadAllBytes($src)
             $body = $encoding.GetString($data)
-            if ($body -match '\x00|[a-z]:[\\/]+Users[\\/]+|[a-z]:[\\/]+SteamLibrary[\\/]+|Documents[\\/]+Codex[\\/]+|(?<!\d)7656119\d{10}(?!\d)|-----BEGIN [A-Z ]*PRIVATE KEY-----') {
+            if ($body -match '\x00|[a-z]:[\\/]+Users[\\/]+|[a-z]:[\\/]+SteamLibrary[\\/]+|Documents[\\/]+Codex[\\/]+|(?<!\d)7656119\d{10}(?!\d)|-----BEGIN [A-Z ]*PRIVATE KEY-----|discord(?:app)?\.com/api/webhooks/[0-9]{17,21}/[A-Za-z0-9_-]{40,}') {
                 throw "Unexpected private data or binary file in $file"
             }
             $known[$file] = (Get-FileHash -LiteralPath $src).Hash

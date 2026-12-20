@@ -66,7 +66,7 @@ Starting with Beta 7, the newly installed app carries its own copy of the live t
 ```text
 **Install Watchkeeper for The Last Caretaker (Windows)**
 
-1. [Download Watchkeeper Setup for Windows](https://github.com/DirtNasty1/Watchkeeper/releases/download/v0.1.0-beta.9/Watchkeeper-Setup-0.1.0-beta.9.exe).
+1. [Download Watchkeeper Setup for Windows](https://github.com/DirtNasty1/Watchkeeper/releases/download/v0.1.0-beta.10/Watchkeeper-Setup-0.1.0-beta.10.exe).
 2. Close the game and Watchkeeper. Run the downloaded file and click **Install**. The default setup tracks your saves without mods.
 3. Click **Launch Watchkeeper**, then **Launch Game**. Start or load a world. Watchkeeper detects your first save or autosave.
 

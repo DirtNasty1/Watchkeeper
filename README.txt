@@ -2,8 +2,8 @@ WATCHKEEPER  |  The Last Caretaker
 Windows companion, beta
 
 INSTALL
-1. Download Watchkeeper-Setup-0.1.0-beta.9.exe under Assets.
-   https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.9
+1. Download Watchkeeper-Setup-0.1.0-beta.10.exe under Assets.
+   https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.10
 2. Close The Last Caretaker and Watchkeeper, then run Setup. The default installation reads your saves without any mods. For live tracking or automatic launch, see the optional steps below.
 3. Choose Install, then Launch Watchkeeper. Click Launch Game to start The Last Caretaker through Steam. Start a new game or load a world and check Save source using the top-right status button.
 
@@ -26,6 +26,8 @@ If a key is already in use, open Watchkeeper from the taskbar and pick another o
 
 FEEDBACK
 Choose Feedback, then Report a bug or Suggest a feature. Enter a summary and details. Open on GitHub sends the draft and app version to GitHub. Sign in there, review and submit to post it publicly. You can also use Copy for Discord, then paste and send the draft yourself. Keep personal information and save files out of public reports.
+
+To save a problem report with diagnostic information, open Feedback, choose the diagnostics level and select Preview report, then Save ZIP, or tick the box and choose Send report to send it to the Watchkeeper developers. If Watchkeeper won't open, use "Watchkeeper problem report" in the Start menu or run Watchkeeper.Reporter.exe from the Watchkeeper folder. You can add up to 3 screenshots (Capture Watchkeeper window, or Attach screenshot); they are resized and their hidden details removed, and the preview shows each one. Personal details, including your Steam account and display names, are removed from the text automatically, not from screenshots. To know your Steam names, Watchkeeper reads Steam's list of accounts on this PC locally, only for this; they are never included, saved or sent. Other players' names may not be removed, so check the preview. The Standard and Extended levels also include hardware details (processor, memory, graphics card and driver, monitors). Nothing is sent unless you tick the box and choose Send report. Sent reports pass through Watchkeeper's relay on Cloudflare, which sees your IP address but keeps only a scrambled form of it for two days, and are posted to a private developer channel on Discord. They are deleted after 90 days; for unresolved problems the developers may keep the written summary, without the files or screenshots.
 
 UPDATES
 Starting with Beta 5, the official Windows app checks GitHub for new releases, including betas, when it opens and every 30 minutes while it runs. You can also click Check for updates at the bottom of the window.

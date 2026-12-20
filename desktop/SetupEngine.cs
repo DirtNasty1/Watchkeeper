@@ -11,6 +11,7 @@ using Receipt=SetupReceipt;
 
 internal static class SetupEngine {
     const string AppExe="Watchkeeper.exe", SetupExe="WatchkeeperSetup.exe";
+    internal const string ReporterExe="Watchkeeper.Reporter.exe";
     const string Live=Receipt.Live, Auto="WatchkeeperAutoOpen";
     static readonly string[] Required = {
         AppExe, "Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.Wpf.dll","WebView2Loader.dll",
@@ -32,6 +33,7 @@ internal static class SetupEngine {
 #endif
     internal static string Exe {get{return Path.Combine(Folder,AppExe);}}
     internal static string Maintenance {get{return Path.Combine(Folder,SetupExe);}}
+    internal static string Reporter {get{return Path.Combine(Folder,ReporterExe);}}
     static string ReceiptPath {get{return Path.Combine(Folder,Receipt.FileName);}}
     internal static bool Same(string x,string y) {return String.Equals(x,y,StringComparison.OrdinalIgnoreCase);}
     static Receipt Previous() {return Receipt.Read(ReceiptPath);}
@@ -87,11 +89,34 @@ internal static class SetupEngine {
         if(!required.All(files.ContainsKey))throw new InvalidDataException("Missing installer file.");
         return files;
     }
+    // The problem reporter travels beside the app ZIP, not inside it: the
+    // Update button of Beta 7 to 9 refuses any file it does not know.
+    internal static byte[] ReporterBytes() {
+        using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream(ReporterExe)) {
+            if(stream==null || stream.Length>8*1024*1024)throw new InvalidDataException("The installer is incomplete. Download Setup again.");
+            using(var m=new MemoryStream()) {
+                stream.CopyTo(m);
+                var data=m.ToArray();
+                if(Hash(data)!=SetupPayload.ReporterSha256)throw new InvalidDataException("The installer is incomplete. Download Setup again.");
+                return data;
+            }
+        }
+    }
+    // Watchkeeper.exe from Beta 10 places the reporter itself after an
+    // in-app update, so a receipt may not list it. Recognise it by name.
+    static bool OwnReporter(Receipt prior) {
+        if(prior!=null && prior.App.Contains(ReporterExe))return true;
+        try {return File.Exists(Reporter) && AssemblyName.GetAssemblyName(Reporter).Name=="Watchkeeper.Reporter";}
+        catch(BadImageFormatException) {return false;}
+    }
     static void CheckClosed() {
 #if !SETUP_TEST
         if(UpdateSwap.GameRunning())throw new IOException("Close The Last Caretaker, then try again.");
         foreach(var p in Process.GetProcessesByName("Watchkeeper")) {
             using(p) { if(!p.HasExited) throw new IOException("Close Watchkeeper, then try again."); }
+        }
+        foreach(var p in Process.GetProcessesByName("Watchkeeper.Reporter")) {
+            using(p) { if(!p.HasExited) throw new IOException("Close the Watchkeeper problem reporter, then try again."); }
         }
 #endif
     }
@@ -156,12 +181,13 @@ internal static class SetupEngine {
         var prior=Previous();
         CheckApp(false);
         var files=Payload();
+        var reporter=ReporterBytes();
         var warnings=new List<string>();
         var options=live || autoOpen;
         var next=new Receipt {Product="Watchkeeper",Owned=new Dictionary<string,string>(),
             Desktop=shortcut,Tracking=live,Automatic=autoOpen,Bin=options?bin:null};
         var desktop=DesktopFiles.Where(f=>files.ContainsKey("Watchkeeper/"+f)).ToArray();
-        next.App=desktop;
+        next.App=desktop.Concat(new[]{ReporterExe}).ToArray();
         if(prior==null && !File.Exists(Exe) && Directory.Exists(Folder) && Directory.EnumerateFileSystemEntries(Folder).Any())
             throw new IOException("The Watchkeeper app folder already contains other files. Setup left them unchanged.");
         if(prior==null && File.Exists(Maintenance))throw new IOException("A different setup program already exists in the app folder.");
@@ -190,8 +216,10 @@ internal static class SetupEngine {
             if(autoOpen)InstallMod(tx,prior,next,Auto,files);
             CheckClosed();
             foreach(var name in desktop)tx.Write(Path.Combine(Folder,name),files["Watchkeeper/"+name],true);
+            tx.Write(Reporter,reporter,true);
             tx.Write(Maintenance,File.ReadAllBytes(Self),true);
             bool startMenu=SetupShell.Link(tx,false,true,warnings);
+            SetupShell.ReporterLink(tx,true,warnings);
             if(shortcut || (prior!=null && prior.Desktop))next.Desktop=SetupShell.Link(tx,true,shortcut,warnings);
             if(!startMenu && !next.Desktop)
                 throw new IOException("Another shortcut is already named Watchkeeper in Start. Rename that shortcut or choose a free desktop shortcut and try again.");
@@ -213,6 +241,8 @@ internal static class SetupEngine {
             RetireMods(tx,prior,null,warnings);
             if(prior.Desktop)SetupShell.Link(tx,true,false,warnings);
             SetupShell.Link(tx,false,false,warnings);
+            SetupShell.ReporterLink(tx,false,warnings);
+            if(OwnReporter(prior))tx.Remove(Reporter);
             foreach(var name in DesktopFiles.Where(prior.App.Contains))tx.Remove(Path.Combine(Folder,name));
             tx.Remove(Maintenance);
             tx.Remove(ReceiptPath);

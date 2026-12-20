@@ -23,7 +23,8 @@ internal static class CrashLog {
     static readonly Stopwatch clock=Stopwatch.StartNew();
     static string folder,launch="unknown",stage="starting",startupFile;
     static int startupBytes,unobserved;
-    static bool prompt,ready;
+    static bool prompt,ready,begun;
+    static readonly System.Collections.Generic.List<string> early=new System.Collections.Generic.List<string>();
     static Exception lastLogged;
     static string lastFile;
     static Timer watchdog;
@@ -67,13 +68,48 @@ internal static class CrashLog {
             file=lastFile;
         }
         if(notify && prompt && file!=null) {
-            try {
-                // MB_OK | MB_ICONERROR. No MB_SETFOREGROUND: a game keeps focus.
-                MessageBoxW(IntPtr.Zero,"Watchkeeper closed unexpectedly.\n\nA crash report was saved to:\n"+
-                    Redact(file)+"\n\nPlease include it when reporting the problem. It contains no saves or account details.",
-                    "Watchkeeper",0x10);
-            } catch(Exception) {}
+            // MB_ICONERROR. No MB_SETFOREGROUND: a game keeps focus.
+            Offer("Watchkeeper closed unexpectedly.\n\nA crash report was saved to:\n"+Redact(file),
+                "\n\nPlease include it when reporting the problem. It contains no saves or account details.",
+                "Watchkeeper","--crash "+Path.GetFileName(file),0x10);
         }
+    }
+
+    // The problem reporter, set by Watchkeeper.exe once it exists next to
+    // it. Never set in the update helper or console modes.
+    internal static string ReporterPath;
+    internal static Func<string,string,uint,int> Box=(text,caption,type)=>MessageBoxW(IntPtr.Zero,text,caption,type);
+    internal static Action<string,string> StartReporter=(exe,args)=>{
+        using(Process.Start(new ProcessStartInfo(exe,args){UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(exe)})){}
+    };
+    internal const int OfferMinutes=10;
+    // Asks once whether to open the reporter, at most every 10 minutes, so
+    // a program that keeps failing never opens a stream of prompts. The
+    // reporter never starts Watchkeeper, so there is no loop between them.
+    internal static void Offer(string message,string plain,string caption,string args,uint icon) {
+        try {
+            if(ReporterPath==null || !File.Exists(ReporterPath) || !OfferAllowed()) {Box(message+plain,caption,icon);return;}
+            NoteOffer();
+            // MB_YESNO; IDYES is 6.
+            if(Box(message+"\n\nOpen the Watchkeeper problem reporter? Nothing is sent unless you choose to.",caption,icon|0x4)!=6)return;
+            Step("problem reporter opened");
+            StartReporter(ReporterPath,args);
+        } catch(Exception) {}
+    }
+    static string OfferFile {get{return folder==null?null:Path.Combine(folder,"reporter-offer.txt");}}
+    static bool OfferAllowed() {
+        try {
+            long ticks;
+            var file=OfferFile;
+            if(file==null)return false;
+            if(!File.Exists(file) || !Int64.TryParse(File.ReadAllText(file).Trim(),out ticks))return true;
+            var since=DateTime.UtcNow-new DateTime(ticks,DateTimeKind.Utc);
+            return since<TimeSpan.Zero || since>=TimeSpan.FromMinutes(OfferMinutes);
+        } catch(Exception) {return false;}
+    }
+    static void NoteOffer() {
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(OfferFile,DateTime.UtcNow.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     static string Write(Exception e,string kind,bool fatal) {
@@ -130,10 +166,29 @@ internal static class CrashLog {
             typeof(System.Reflection.AssemblyInformationalVersionAttribute));
         return info!=null?info.InformationalVersion:asm.GetName().Version.ToString();
     }
-    static string Windows() {
+    // This 32-bit program would otherwise read the WOW6432Node copy of this
+    // key, which can hold another edition (seen: "Enterprise" on Pro).
+    internal static string Windows() {
         const string key=@"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
-        return Registry(key,"ProductName",false)+" "+Registry(key,"DisplayVersion",false)+
-            ", build "+Registry(key,"CurrentBuildNumber",false)+"."+Registry(key,"UBR",false);
+        string build=Registry64(key,"CurrentBuildNumber");
+        return WindowsName(Registry64(key,"ProductName"),build)+" "+Registry64(key,"DisplayVersion")+
+            ", build "+build+"."+Registry64(key,"UBR");
+    }
+    // Windows 11 still names itself "Windows 10" in ProductName.
+    internal static string WindowsName(string productName,string build) {
+        if(String.IsNullOrEmpty(productName) || productName=="unknown")return "Windows";
+        int number;
+        return Int32.TryParse(build,out number) && number>=22000?productName.Replace("Windows 10","Windows 11"):productName;
+    }
+    static string Registry64(string key,string name) {
+        try {
+            var view=System.Environment.Is64BitOperatingSystem?Microsoft.Win32.RegistryView.Registry64:Microsoft.Win32.RegistryView.Default;
+            using(var hive=Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine,view))
+            using(var k=hive.OpenSubKey(key)) {
+                var v=k==null?null:k.GetValue(name);
+                return v==null?"unknown":Convert.ToString(v,System.Globalization.CultureInfo.InvariantCulture);
+            }
+        } catch(Exception) {return "unknown";}
     }
     static string WebView2() {
         // The Evergreen Runtime's documented registration, per machine or per user.
@@ -206,8 +261,13 @@ internal static class CrashLog {
                 File.WriteAllText(startupFile,text.ToString(),new UTF8Encoding(false));
                 startupBytes=text.Length;
             } catch(Exception) {startupFile=null;}
+            begun=true;
         }
         Step("startup log opened");
+        // Steps from before the single-instance check, such as the reporter.
+        string[] queued;
+        lock(gate){queued=early.ToArray();early.Clear();}
+        foreach(var line in queued)Step(line);
         try {
             // Hangs leave no exception. Note how far startup got if the
             // window has not finished loading after 15, 60 and 180 seconds.
@@ -234,6 +294,7 @@ internal static class CrashLog {
                 if(message!="startup log opened" && !message.StartsWith("still starting",StringComparison.Ordinal) &&
                    !message.StartsWith("crashed",StringComparison.Ordinal))
                     stage=message;
+                if(!begun){if(early.Count<8)early.Add(message);return;}
                 if(startupFile==null || startupBytes>=MaxStartupBytes)return;
                 var line="+"+Elapsed()+"  "+Redact(message)+"\r\n";
                 if(startupBytes+line.Length>MaxStartupBytes)line="[log limit reached]\r\n";
