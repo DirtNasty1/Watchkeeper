@@ -99,15 +99,36 @@ if(!repo || api.repository(repo)!==repo || !api.valid(version) || !/^[0-9]/.test
     # The reporter must load without Watchkeeper.exe, WPF or WebView2, and
     # Watchkeeper.exe must carry exactly the reporter that Setup installs.
     $reporterFile = Join-Path $PSScriptRoot 'desktop\Watchkeeper.Reporter.exe'
+    $appFile = Join-Path $desktop 'Watchkeeper.exe'
+    # Reads both programs as .NET Framework assemblies. ReflectionOnlyLoad exists
+    # only in Windows PowerShell, so PowerShell 7 (the release workflow) runs this
+    # part in powershell.exe. TestReporter.exe repeats both checks below.
+    $inspect = {
+        param($reporter, $app)
+        $refs = @([Reflection.Assembly]::ReflectionOnlyLoad([IO.File]::ReadAllBytes($reporter)).GetReferencedAssemblies() | ForEach-Object Name)
+        $stream = [Reflection.Assembly]::ReflectionOnlyLoad([IO.File]::ReadAllBytes($app)).GetManifestResourceStream('Watchkeeper.Reporter.exe')
+        $hash = ''
+        if ($null -ne $stream) {
+            try {$hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($stream)).Replace('-','')} finally {$stream.Dispose()}
+        }
+        [pscustomobject]@{References = $refs; EmbeddedHash = $hash}
+    }
+    if ($PSVersionTable.PSEdition -eq 'Core') {
+        $programs = & powershell.exe -NoProfile -NonInteractive -Command $inspect -args $reporterFile, $appFile
+        if ($LASTEXITCODE -ne 0 -or $null -eq $programs) {throw 'Could not inspect the built programs with Windows PowerShell.'}
+    } else {
+        $programs = & $inspect $reporterFile $appFile
+    }
     $allowedReferences = 'mscorlib','System','System.Core','System.Drawing','System.IO.Compression','System.Net.Http','System.Web.Extensions','System.Windows.Forms'
-    $references = [Reflection.Assembly]::ReflectionOnlyLoad([IO.File]::ReadAllBytes($reporterFile)).GetReferencedAssemblies() | ForEach-Object Name
+    $references = @($programs.References)
+    if ($references.Count -eq 0) {throw 'Could not read the problem reporter references.'}
     foreach ($name in $references) {if ($allowedReferences -cnotcontains $name) {throw "The problem reporter must not reference $name."}}
     # Reports reach the network only through ReportSubmit.cs, after consent.
     foreach ($file in Get-ChildItem -LiteralPath $desktop -Filter '*.cs' | Where-Object {$_.Name -notmatch '^(ReportSubmit|ReleaseFeed|UpdateInstall|Test.*)\.cs$'}) {
         if ((Get-Content -LiteralPath $file.FullName -Raw) -match 'System\.Net|WebClient|HttpWebRequest|Socket|WebRequest') {throw "$($file.Name) must not use the network."}
     }
     # Release builds have no relay override, and point only at the Worker.
-    foreach ($program in $reporterFile,(Join-Path $desktop 'Watchkeeper.exe')) {
+    foreach ($program in $reporterFile,$appFile) {
         # .NET stores strings as UTF-16 at even or odd byte offsets: read both alignments.
         $bytes = [IO.File]::ReadAllBytes($program)
         $text = [Text.Encoding]::Unicode.GetString($bytes) + "`n" + [Text.Encoding]::Unicode.GetString($bytes, 1, $bytes.Length - 1)
@@ -116,10 +137,8 @@ if(!repo || api.repository(repo)!==repo || !api.valid(version) || !/^[0-9]/.test
         if ($RelayUrl -and !$text.Contains($RelayUrl)) {throw "$program was built without the report relay."}
     }
     if ($RelayUrl -and $RelayUrl -cnotmatch '\Ahttps://watchkeeper-reports\.watchkeeper-app\.workers\.dev/v1/reports\z') {throw 'RelayUrl must be the watchkeeper-reports Worker.'}
-    $appImage = [Reflection.Assembly]::ReflectionOnlyLoad([IO.File]::ReadAllBytes((Join-Path $desktop 'Watchkeeper.exe')))
-    $embedded = $appImage.GetManifestResourceStream('Watchkeeper.Reporter.exe')
-    if ($null -eq $embedded) {throw 'Watchkeeper.exe does not carry the problem reporter.'}
-    try {$embeddedHash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($embedded)).Replace('-','')} finally {$embedded.Dispose()}
+    $embeddedHash = [string]$programs.EmbeddedHash
+    if (!$embeddedHash) {throw 'Watchkeeper.exe does not carry the problem reporter.'}
     if ($embeddedHash -cne (Get-FileHash -LiteralPath $reporterFile -Algorithm SHA256).Hash) {throw 'Watchkeeper.exe carries a different problem reporter.'}
     $built = & (Join-Path $desktop 'Watchkeeper.exe') --update-info | ConvertFrom-Json
     if ([string]::IsNullOrWhiteSpace($built.patchNotes) -or $built.patchNotes -match '(?m)^## ') {
