@@ -7,7 +7,10 @@ param(
     [Parameter(ParameterSetName='Release')][string]$NuGetConfig,
     [Parameter(Mandatory,ParameterSetName='Test')][switch]$LocalTestOnly,
     [string]$UE4SSZip,
-    [string]$BuildTools
+    [string]$BuildTools,
+    # https://watchkeeper-reports.watchkeeper-app.workers.dev/v1/reports, or
+    # empty for a build without the Send button.
+    [string]$RelayUrl
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -54,6 +57,7 @@ if(!repo || api.repository(repo)!==repo || !api.valid(version) || !/^[0-9]/.test
     $desktop = Join-Path $dist ('build-' + [guid]::NewGuid().ToString('N'))
     $build = @{OutputDirectory=$desktop; Repository=$Repository}
     if ($BuildTools) {$build.BuildTools = $BuildTools}
+    if ($RelayUrl) {$build.RelayUrl = $RelayUrl}
     $files = [ordered]@{}
 
     if ($LocalTestOnly) {
@@ -92,6 +96,31 @@ if(!repo || api.repository(repo)!==repo || !api.valid(version) || !/^[0-9]/.test
     $source = & (Join-Path $PSScriptRoot 'package-source.ps1')
     & (Join-Path $PSScriptRoot 'desktop/build.ps1') @build | Out-Null
     if ($LASTEXITCODE -ne 0) {throw 'Desktop build failed.'}
+    # The reporter must load without Watchkeeper.exe, WPF or WebView2, and
+    # Watchkeeper.exe must carry exactly the reporter that Setup installs.
+    $reporterFile = Join-Path $PSScriptRoot 'desktop\Watchkeeper.Reporter.exe'
+    $allowedReferences = 'mscorlib','System','System.Core','System.Drawing','System.IO.Compression','System.Net.Http','System.Web.Extensions','System.Windows.Forms'
+    $references = [Reflection.Assembly]::ReflectionOnlyLoad([IO.File]::ReadAllBytes($reporterFile)).GetReferencedAssemblies() | ForEach-Object Name
+    foreach ($name in $references) {if ($allowedReferences -cnotcontains $name) {throw "The problem reporter must not reference $name."}}
+    # Reports reach the network only through ReportSubmit.cs, after consent.
+    foreach ($file in Get-ChildItem -LiteralPath $desktop -Filter '*.cs' | Where-Object {$_.Name -notmatch '^(ReportSubmit|ReleaseFeed|UpdateInstall|Test.*)\.cs$'}) {
+        if ((Get-Content -LiteralPath $file.FullName -Raw) -match 'System\.Net|WebClient|HttpWebRequest|Socket|WebRequest') {throw "$($file.Name) must not use the network."}
+    }
+    # Release builds have no relay override, and point only at the Worker.
+    foreach ($program in $reporterFile,(Join-Path $desktop 'Watchkeeper.exe')) {
+        # .NET stores strings as UTF-16 at even or odd byte offsets: read both alignments.
+        $bytes = [IO.File]::ReadAllBytes($program)
+        $text = [Text.Encoding]::Unicode.GetString($bytes) + "`n" + [Text.Encoding]::Unicode.GetString($bytes, 1, $bytes.Length - 1)
+        if ($text.Contains('WATCHKEEPER_RELAY_URL')) {throw "$program was built with the test relay override."}
+        # With a relay, both programs must carry it, or they would have no Send button.
+        if ($RelayUrl -and !$text.Contains($RelayUrl)) {throw "$program was built without the report relay."}
+    }
+    if ($RelayUrl -and $RelayUrl -cnotmatch '\Ahttps://watchkeeper-reports\.watchkeeper-app\.workers\.dev/v1/reports\z') {throw 'RelayUrl must be the watchkeeper-reports Worker.'}
+    $appImage = [Reflection.Assembly]::ReflectionOnlyLoad([IO.File]::ReadAllBytes((Join-Path $desktop 'Watchkeeper.exe')))
+    $embedded = $appImage.GetManifestResourceStream('Watchkeeper.Reporter.exe')
+    if ($null -eq $embedded) {throw 'Watchkeeper.exe does not carry the problem reporter.'}
+    try {$embeddedHash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($embedded)).Replace('-','')} finally {$embedded.Dispose()}
+    if ($embeddedHash -cne (Get-FileHash -LiteralPath $reporterFile -Algorithm SHA256).Hash) {throw 'Watchkeeper.exe carries a different problem reporter.'}
     $built = & (Join-Path $desktop 'Watchkeeper.exe') --update-info | ConvertFrom-Json
     if ([string]::IsNullOrWhiteSpace($built.patchNotes) -or $built.patchNotes -match '(?m)^## ') {
         throw 'The app must include the patch notes without the installation guide.'
@@ -133,6 +162,17 @@ if(!repo || api.repository(repo)!==repo || !api.valid(version) || !/^[0-9]/.test
     try {
         if ($check.Entries.Count -ne $files.Count) {throw 'Unexpected Windows ZIP contents.'}
         foreach ($file in $files.GetEnumerator()) {Compare-ReleaseEntry $check $file.Key $file.Value}
+        # The Update button in Beta 7, 8 and 9 refuses an update that contains any
+        # other file. New programs, such as the problem reporter, travel inside
+        # Watchkeeper.exe or Setup instead.
+        $legacy = @('LICENSE','THIRD_PARTY.md','README.md','README.txt','ooz-wasm-LICENSE.txt','WebView2-LICENSE.txt','WebView2-NOTICE.txt',
+            'WebView2-ThirdPartyNotices.txt','Watchkeeper.exe','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wpf.dll','WebView2Loader.dll') |
+            ForEach-Object {"Watchkeeper/$_"}
+        $legacy += @('release-notes.md','optional/Watchkeeper/enabled.txt','optional/Watchkeeper/Scripts/main.lua',
+            'optional/WatchkeeperAutoOpen/enabled.txt','optional/WatchkeeperAutoOpen/Scripts/main.lua')
+        foreach ($entry in $check.Entries) {
+            if ($legacy -cnotcontains $entry.FullName) {throw "The Windows ZIP contains $($entry.FullName), which older Update buttons refuse."}
+        }
     } finally {$check.Dispose()}
     # Bundle the very same ZIP used by the updater. Setup has no WebView2
     # dependency of its own, even when run on a clean machine.
@@ -155,8 +195,10 @@ if(!repo || api.repository(repo)!==repo || !api.valid(version) || !/^[0-9]/.test
         throw 'UE4SS v4.0.0 verification failed. Use the original upstream release archive.'
     }
     $digest = (Get-FileHash -LiteralPath $temporary).Hash
-    [IO.File]::WriteAllText($setupInfo,('internal static class SetupPayload { internal const string Sha256 = "' + $digest + '"; }'))
-    $setupArgs = @('/nologo','/optimize+','/platform:x86',"/win32icon:$PSScriptRoot\desktop\watchkeeper.ico","/resource:$temporary,windows.zip")
+    $reporter = Join-Path $PSScriptRoot 'desktop\Watchkeeper.Reporter.exe'
+    $reporterDigest = (Get-FileHash -LiteralPath $reporter -Algorithm SHA256).Hash
+    [IO.File]::WriteAllText($setupInfo,('internal static class SetupPayload { internal const string Sha256 = "' + $digest + '"; internal const string ReporterSha256 = "' + $reporterDigest + '"; }'))
+    $setupArgs = @('/nologo','/optimize+','/platform:x86',"/win32icon:$PSScriptRoot\desktop\watchkeeper.ico","/resource:$temporary,windows.zip","/resource:$reporter,Watchkeeper.Reporter.exe")
     $setupArgs += "/resource:$loader,Watchkeeper.UE4SS.zip"
     if ($LocalTestOnly) {$setupArgs += '/define:SETUP_LOCAL'}
     foreach ($reference in 'System.dll','System.Core.dll','System.Net.Http.dll','System.Web.Extensions.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Xaml.dll','Microsoft.CSharp.dll','WPF\PresentationCore.dll','WPF\PresentationFramework.dll','WPF\WindowsBase.dll') {
@@ -198,6 +240,37 @@ if(!repo || api.repository(repo)!==repo || !api.valid(version) || !/^[0-9]/.test
     if ($LASTEXITCODE -ne 0) {throw 'Could not compile the crash log tests.'}
     & $crashTest
     if ($LASTEXITCODE -ne 0) {throw 'Crash log tests failed.'}
+    $reportTest = Join-Path $desktop 'TestReport.exe'
+    $reportFlags = @('/nologo','/target:exe','/platform:x86','/define:REPORT_TEST','/main:TestReport')
+    foreach ($reference in 'System.dll','System.Core.dll','System.Web.Extensions.dll','System.IO.Compression.dll','System.Drawing.dll','System.Windows.Forms.dll') {
+        $reportFlags += "/reference:$fx\$reference"
+    }
+    & $compiler @reportFlags "/out:$reportTest" desktop\ReportRedactor.cs desktop\ReportDiagnostics.cs desktop\ReportPackage.cs desktop\ReportImages.cs desktop\SetupReceipt.cs desktop\SetupFiles.cs desktop\SetupGame.cs desktop\TestReport.cs
+    if ($LASTEXITCODE -ne 0) {throw 'Could not compile the bug report tests.'}
+    & $reportTest
+    if ($LASTEXITCODE -ne 0) {throw 'Bug report tests failed.'}
+    $reporterTest = Join-Path $desktop 'TestReporter.exe'
+    $reporterFlags = @('/nologo','/target:exe','/platform:x86','/define:REPORTER_TEST','/main:TestReporter')
+    foreach ($reference in 'System.dll','System.Core.dll','System.Web.Extensions.dll','System.IO.Compression.dll','System.Drawing.dll','System.Windows.Forms.dll') {
+        $reporterFlags += "/reference:$fx\$reference"
+    }
+    & $compiler @reporterFlags "/out:$reporterTest" desktop\ReporterInstall.cs desktop\ReporterShortcut.cs desktop\ReporterCore.cs desktop\ReportRedactor.cs desktop\ReportDiagnostics.cs desktop\ReportPackage.cs desktop\ReportImages.cs desktop\SetupReceipt.cs desktop\SetupFiles.cs desktop\SetupGame.cs desktop\TestReporter.cs
+    if ($LASTEXITCODE -ne 0) {throw 'Could not compile the problem reporter tests.'}
+    & $reporterTest (Join-Path $PSScriptRoot 'desktop\Watchkeeper.Reporter.exe') (Join-Path $desktop 'Watchkeeper.exe')
+    if ($LASTEXITCODE -ne 0) {throw 'Problem reporter tests failed.'}
+    # Sending, against the real relay code and a simulated Discord on 127.0.0.1.
+    $submitTest = Join-Path $desktop 'TestSubmit.exe'
+    $submitFlags = @('/nologo','/target:exe','/platform:x86','/define:REPORT_RELAY_TEST','/main:TestSubmit')
+    foreach ($reference in 'System.dll','System.Core.dll','System.Net.Http.dll','System.Web.Extensions.dll','System.IO.Compression.dll','System.Drawing.dll','System.Windows.Forms.dll') {
+        $submitFlags += "/reference:$fx\$reference"
+    }
+    & $compiler @submitFlags "/out:$submitTest" desktop\ReportSubmit.cs desktop\ReporterCore.cs desktop\ReportRedactor.cs desktop\ReportDiagnostics.cs desktop\ReportPackage.cs desktop\ReportImages.cs desktop\SetupReceipt.cs desktop\SetupFiles.cs desktop\SetupGame.cs desktop\TestSubmit.cs
+    if ($LASTEXITCODE -ne 0) {throw 'Could not compile the report sending tests.'}
+    $submitOut = Join-Path ([IO.Path]::GetTempPath()) ('watchkeeper-submit-' + [guid]::NewGuid().ToString('N'))
+    & $submitTest (Join-Path $PSScriptRoot 'relay') $submitOut
+    $submitFailed = $LASTEXITCODE -ne 0
+    Remove-Item -LiteralPath $submitOut -Recurse -Force -ErrorAction SilentlyContinue
+    if ($submitFailed) {throw 'Report sending tests failed.'}
     $desktopTests = @('TestLaunch','TestInstall')
     if (!$LocalTestOnly) {$desktopTests += 'TestSwap'}
     foreach ($test in $desktopTests) {

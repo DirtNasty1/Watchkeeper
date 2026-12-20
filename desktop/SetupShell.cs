@@ -22,17 +22,39 @@ internal static class SetupShell {
             return false;
         }
     }
+    internal static string ReporterPath() {
+#if SETUP_TEST
+        string root=Path.Combine(SetupEngine.TestRoot,"Start Menu");
+#else
+        string root=Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+#endif
+        if(String.IsNullOrWhiteSpace(root))throw new IOException("Windows could not find the Start menu.");
+        return Path.Combine(root,"Watchkeeper problem report.lnk");
+    }
+    // The reporter's Start menu entry. Optional: a problem with it is a
+    // warning, never a reason to stop installing or removing Watchkeeper.
+    internal static bool ReporterLink(SetupFiles tx,bool enabled,List<string> warnings) {
+        try {return ChangeLink(tx,ReporterPath(),SetupEngine.Reporter,"Save a Watchkeeper problem report, even when Watchkeeper won't open",
+            "Start menu",enabled,warnings);}
+        catch(Exception ex) when(ex is IOException || ex is UnauthorizedAccessException || ex is System.Runtime.InteropServices.COMException) {
+            warnings.Add(enabled?"Setup could not add the problem report shortcut to Start.":"You may need to remove the problem report shortcut from Start yourself.");
+            return false;
+        }
+    }
     static bool ChangeLink(SetupFiles tx,bool desktop,bool enabled,List<string> warnings) {
-        string target=PathFor(desktop);
+        return ChangeLink(tx,PathFor(desktop),SetupEngine.Exe,"Watchkeeper for The Last Caretaker",
+            desktop?"desktop":"Start menu",enabled,warnings);
+    }
+    static bool ChangeLink(SetupFiles tx,string target,string program,string description,string place,bool enabled,List<string> warnings) {
         if(!enabled && !File.Exists(target))return false;
         SetupFiles.CheckPath(target);
         dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
         bool replace=File.Exists(target);
         if(replace) {
             dynamic previous=shell.CreateShortcut(target);
-            if(!SetupEngine.Same((string)previous.TargetPath,SetupEngine.Exe) ||
+            if(!SetupEngine.Same((string)previous.TargetPath,program) ||
                !String.IsNullOrEmpty((string)previous.Arguments)) {
-                warnings.Add("A different Watchkeeper shortcut on your "+(desktop?"desktop":"Start menu")+" was left in place.");
+                warnings.Add("A different "+(program==SetupEngine.Exe?"Watchkeeper":"problem report")+" shortcut on your "+place+" was left in place.");
                 return false;
             }
         }
@@ -41,10 +63,10 @@ internal static class SetupShell {
         string temp=Path.Combine(Path.GetTempPath(),"Watchkeeper-"+Guid.NewGuid().ToString("N")+".lnk");
         try {
             dynamic link=shell.CreateShortcut(temp);
-            link.TargetPath=SetupEngine.Exe;
+            link.TargetPath=program;
             link.WorkingDirectory=SetupEngine.Folder;
-            link.IconLocation=SetupEngine.Exe+",0";
-            link.Description="Watchkeeper for The Last Caretaker";
+            link.IconLocation=program+",0";
+            link.Description=description;
             link.Save();
             tx.Write(target,File.ReadAllBytes(temp),replace);
             return true;

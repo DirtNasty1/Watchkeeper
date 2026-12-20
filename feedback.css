@@ -17,6 +17,24 @@
 #feedbackClear{margin-left:auto;min-height:28px}
 #feedbackStatus{color:var(--soft);font-size:12px;line-height:1.45;margin-top:-7px}
 #feedbackFallback[hidden]{display:none}
+#reportBox,#reportView{display:grid;gap:10px}
+#reportBox[hidden],#reportView[hidden]{display:none}
+#reportLevel{margin-top:-3px}
+#reportSummary{font:12px var(--mono);color:var(--soft)}
+#reportFiles{display:grid;gap:6px;max-height:320px;overflow:auto;scrollbar-width:thin}
+#reportFiles summary{cursor:pointer;font:12px var(--mono)}
+#reportShotBox{display:grid;gap:8px}
+#reportShotBox[hidden]{display:none}
+.reportShotLabel{font-weight:600}
+#reportShotCount{font:12px var(--mono);color:var(--soft)}
+.reportShots{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.reportShots:empty{display:none}
+.reportShots figure{margin:0;display:grid;gap:4px;padding:6px;background:#081923;border:1px solid #314b58;border-radius:7px}
+.reportShots img{width:100%;aspect-ratio:16/10;object-fit:contain;background:#000;border-radius:4px}
+.reportShots figcaption{font:11px/1.35 var(--mono);color:var(--soft);overflow-wrap:anywhere}
+.reportShots button{justify-self:start;min-height:24px}
+#dialog.capturing,#dialog.capturing::backdrop{visibility:hidden}
+#reportFiles pre{margin:6px 0 0;padding:8px 10px;max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.45 var(--mono);background:#081923;border:1px solid #314b58;border-radius:7px}
 @media(max-height:660px){
  #dialog:has(#feedbackBody){padding:15px 19px;max-height:96dvh}
  #feedbackBody{gap:10px;margin-top:9px}

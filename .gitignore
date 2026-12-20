@@ -20,9 +20,13 @@ SaveGames/
 Viewer/
 *.WebView2/
 /desktop/BuildInfo.g.cs
+/desktop/ReporterBuild.g.cs
 /desktop/index.html
 /desktop/app.js
 /desktop/watchkeeper.ico
 /desktop/parser/voyage.js
 /desktop/parser/ooz-wasm-LICENSE.txt
 /optional/Watchkeeper/Scripts/main.lua
+/relay/.dev.vars
+/relay/.wrangler/
+/relay/node_modules/

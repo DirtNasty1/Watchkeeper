@@ -1,4 +1,4 @@
-param([string]$OutputDirectory, [string]$WebView2Sdk, [string]$BuildTools, [string]$Repository)
+param([string]$OutputDirectory, [string]$WebView2Sdk, [string]$BuildTools, [string]$Repository, [string]$RelayUrl, [switch]$RelayTest)
 $ErrorActionPreference='Stop'
 $work = Split-Path -Parent $PSScriptRoot
 $version = (Get-Content -LiteralPath (Join-Path $work 'package.json') -Raw | ConvertFrom-Json).version
@@ -6,6 +6,13 @@ if(!$Repository){$Repository=$env:WATCHKEEPER_REPOSITORY}
 if(!$Repository){$Repository=''}
 & node -e "const r=require(process.argv[1]);if(!r.valid(process.argv[2]) || r.repository(process.argv[3]||'')!==(process.argv[3]||''))process.exit(1)" "$work\release.js" "$version" "$Repository"
 if($LASTEXITCODE){throw 'Expected a release version and GitHub owner/repository.'}
+# Report relay: empty (no Send button) or the watchkeeper-reports Worker. The
+# same rule is in ReportSubmit.Production. -RelayTest builds may also be
+# pointed at a relay on 127.0.0.1 through WATCHKEEPER_RELAY_URL; release
+# builds never use it.
+if(!$RelayUrl){$RelayUrl=''}
+if($RelayUrl -and $RelayUrl -cnotmatch '\Ahttps://watchkeeper-reports\.watchkeeper-app\.workers\.dev/v1/reports\z'){throw 'RelayUrl must be https://watchkeeper-reports.watchkeeper-app.workers.dev/v1/reports.'}
+$relayDefine=@(); if($RelayTest){$relayDefine=@('/define:REPORT_RELAY_TEST')}
 $coreVersion=($version -split '[-+]')[0]
 $output = Join-Path $work 'dist\Watchkeeper'
 if($OutputDirectory){$output=[IO.Path]::GetFullPath($OutputDirectory)}
@@ -29,6 +36,7 @@ using System.Reflection;
 internal static class BuildInfo {
     internal const string Version = "$version";
     internal const string Repository = "$Repository";
+    internal const string RelayUrl = "$RelayUrl";
     internal const string PatchNotes = @"$($patchNotes.Replace('"','""'))";
 }
 "@
@@ -107,16 +115,46 @@ try {
     }
     [IO.File]::WriteAllBytes("$PSScriptRoot\watchkeeper.ico",$ico.BaseStream.ToArray())
 } finally { $ico.Dispose(); $source.Dispose() }
-$arguments=@('/nologo','/target:winexe','/optimize+','/platform:x86',"/win32icon:$PSScriptRoot\watchkeeper.ico","/out:$output\Watchkeeper.exe")
+# The standalone problem reporter. It must keep working when Watchkeeper.exe,
+# WPF or WebView2 can't load, so it references only these assemblies.
+$reporter = Join-Path $PSScriptRoot 'Watchkeeper.Reporter.exe'
+$reporterInfo=@"
+using System.Reflection;
+[assembly: AssemblyTitle("Watchkeeper problem reporter")]
+[assembly: AssemblyProduct("Watchkeeper")]
+[assembly: AssemblyFileVersion("$coreVersion.0")]
+[assembly: AssemblyInformationalVersion("$version")]
+internal static class BuildInfo {
+    internal const string Version = "$version";
+    internal const string Repository = "$Repository";
+    internal const string RelayUrl = "$RelayUrl";
+}
+"@
+$reporterArgs=@('/nologo','/target:winexe','/optimize+','/platform:x86',"/win32icon:$PSScriptRoot\watchkeeper.ico","/out:$reporter",'/main:ReporterProgram')+$relayDefine
+foreach($file in 'System.dll','System.Core.dll','System.Net.Http.dll','System.Web.Extensions.dll','System.IO.Compression.dll','System.Drawing.dll','System.Windows.Forms.dll'){
+    $reporterArgs+="/reference:$fx\$file"
+}
+$reporterArgs+="/resource:$work\optional\Watchkeeper\Scripts\main.lua,Watchkeeper.Live.lua"
+[IO.File]::WriteAllText("$PSScriptRoot\ReporterAssembly.g.cs",$reporterInfo,$utf8)
+& $compiler @reporterArgs "$PSScriptRoot\ReporterAssembly.g.cs" "$PSScriptRoot\ReporterWindow.cs" "$PSScriptRoot\ReporterCore.cs" "$PSScriptRoot\ReporterShortcut.cs" `
+    "$PSScriptRoot\ReportRedactor.cs" "$PSScriptRoot\ReportDiagnostics.cs" "$PSScriptRoot\ReportPackage.cs" "$PSScriptRoot\ReportImages.cs" "$PSScriptRoot\ReportSubmit.cs" `
+    "$PSScriptRoot\SetupReceipt.cs" "$PSScriptRoot\SetupFiles.cs" "$PSScriptRoot\SetupGame.cs"
+if ($LASTEXITCODE -ne 0) {throw 'Reporter build failed'}
+Remove-Item -LiteralPath "$PSScriptRoot\ReporterAssembly.g.cs"
+$reporterHash=(Get-FileHash -LiteralPath $reporter -Algorithm SHA256).Hash
+[IO.File]::WriteAllText("$PSScriptRoot\ReporterBuild.g.cs","internal static class ReporterBuild { internal const string Sha256 = ""$reporterHash""; }",$utf8)
+$arguments=@('/nologo','/target:winexe','/optimize+','/platform:x86',"/win32icon:$PSScriptRoot\watchkeeper.ico","/out:$output\Watchkeeper.exe")+$relayDefine
 foreach($file in 'System.dll','System.Core.dll','System.Net.Http.dll','System.Web.Extensions.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Xaml.dll','WPF\PresentationCore.dll','WPF\PresentationFramework.dll','WPF\WindowsBase.dll'){
     $arguments+="/reference:$fx\$file"
 }
 foreach($file in 'Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wpf.dll'){$arguments+="/reference:$output\$file"}
 foreach($file in 'chart.js','mark.svg','ship.svg','ports.js','style.css','helm.js','dashboard.js','cargo.js','cargo.css','deck.js','deck.css','layout-grid.js','layout.js','layout.css','layout-panels.css','release.js','updates.js','updates.css'){$arguments+="/resource:$work\$file,$file"}
-foreach($file in 'feedback-model.js','feedback.js','feedback.css','hotkey.js'){$arguments+="/resource:$work\$file,$file"}
+foreach($file in 'feedback-model.js','feedback.js','feedback.css','report-model.js','hotkey.js'){$arguments+="/resource:$work\$file,$file"}
 $arguments+="$PSScriptRoot\DashboardHotkey.cs"
 $arguments+="$PSScriptRoot\WindowPlacement.cs"
 $arguments+="$PSScriptRoot\CrashLog.cs"
+$arguments+=@("/resource:$reporter,Watchkeeper.Reporter.exe","$PSScriptRoot\ReporterInstall.cs","$PSScriptRoot\ReporterShortcut.cs","$PSScriptRoot\ReporterBuild.g.cs")
+$arguments+=@("$PSScriptRoot\ReportRedactor.cs","$PSScriptRoot\ReportDiagnostics.cs","$PSScriptRoot\ReportPackage.cs","$PSScriptRoot\ReportImages.cs","$PSScriptRoot\ReportSubmit.cs")
 foreach($file in 'app.js','index.html'){$arguments+="/resource:$PSScriptRoot\$file,$file"}
 $arguments+="/resource:$PSScriptRoot\parser\voyage.js,voyage.js"
 $arguments+="/resource:$work\optional\Watchkeeper\Scripts\main.lua,Watchkeeper.Live.lua"

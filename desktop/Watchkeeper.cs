@@ -5,6 +5,7 @@ using System.Text;
 using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows;
@@ -255,7 +256,22 @@ internal static class Entry {
         // Console modes are used by scripts and tests: record, never prompt.
         bool console=args.Length==1 && (args[0]=="--state" || args[0]=="--update-info");
         CrashLog.Install(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Watchkeeper","Logs"),args,!console);
-        if(!UpdateSwap.TryApply(args)) Watchkeeper.RunApplication(args);
+        if(UpdateSwap.TryApply(args)) return;
+        if(!console) PrepareReporter();
+        Watchkeeper.RunApplication(args);
+    }
+    // Before any WPF or WebView2 code runs, so that a later startup crash
+    // can still offer the reporter. Failures are logged, never shown.
+    static void PrepareReporter() {
+        try {
+            var exe=System.Reflection.Assembly.GetEntryAssembly().Location;
+            CrashLog.Step(ReporterInstall.Ensure(exe,
+                ()=>typeof(Entry).Assembly.GetManifestResourceStream(ReporterInstall.FileName),
+                ReporterBuild.Sha256,BuildInfo.Version,
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"Programs\Watchkeeper")));
+            var reporter=Path.Combine(Path.GetDirectoryName(exe),ReporterInstall.FileName);
+            if(File.Exists(reporter)) CrashLog.ReporterPath=reporter;
+        } catch(Exception e) {CrashLog.Step("reporter: not checked ("+e.GetType().Name+")");}
     }
 }
 
@@ -278,7 +294,7 @@ class Watchkeeper:Window
         {"dashboard.js","text/javascript"},{"deck.js","text/javascript"},{"deck.css","text/css"},
         {"layout-grid.js","text/javascript"},{"layout.js","text/javascript"},
         {"release.js","text/javascript"},{"updates.js","text/javascript"},{"updates.css","text/css"},
-        {"feedback-model.js","text/javascript"},{"feedback.js","text/javascript"},{"feedback.css","text/css"},
+        {"feedback-model.js","text/javascript"},{"feedback.js","text/javascript"},{"feedback.css","text/css"},{"report-model.js","text/javascript"},
         {"layout.css","text/css"},{"layout-panels.css","text/css"},
         {"mark.svg","image/svg+xml"},{"ship.svg","image/svg+xml"},{"voyage.js","text/javascript"}
     };
@@ -302,6 +318,7 @@ class Watchkeeper:Window
             if(!e.Cancel && IsLoaded && !UpdateSwap.AwaitingStartup)placement.Save();
         };
         Closed+=delegate{
+            try{reportClosing.Cancel();}catch(Exception){}
             if(dashboardKey!=null)dashboardKey.Dispose();
             if(gameSession!=null) gameSession.Dispose();
             view.Dispose();
@@ -335,6 +352,17 @@ class Watchkeeper:Window
             Close();
         }catch(System.ComponentModel.Win32Exception){ /* Keep manual control if Windows denies the query. */ }
     }
+    // Entries saved before autofill was turned off (Beta 9 and earlier).
+    // Clears only WebView2's form autofill data: page storage (layouts, pins,
+    // settings), cookies and caches are untouched. Runs on every start; when
+    // there is nothing to clear it is a no-op. A runtime without this API, or
+    // a failure, leaves the old entries in place and changes nothing else.
+    // Not written to the startup log: it finishes at an unpredictable moment
+    // and would hide the real last step of a start that fails.
+    static async void ClearStoredAutofill(CoreWebView2 core){
+        try{ await core.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.GeneralAutofill); }
+        catch(Exception){ /* Older runtime or closed window: entries stay, nothing else changes. */ }
+    }
     async void OnLoaded(object sender,RoutedEventArgs e){
         try{
             CrashLog.Step("starting WebView2");
@@ -351,6 +379,10 @@ class Watchkeeper:Window
             core.Settings.AreHostObjectsAllowed=false;
             core.Settings.IsWebMessageEnabled=false;
             core.Settings.IsStatusBarEnabled=false;
+            // Form autofill would keep what players type (Feedback drafts, search)
+            // in the WebView2 profile and offer it back as suggestions.
+            core.Settings.IsGeneralAutofillEnabled=false;
+            core.Settings.IsPasswordAutosaveEnabled=false;
             core.NavigationStarting+=(s,a)=>{a.Cancel=a.Uri!=Origin;};
             core.NewWindowRequested+=(s,a)=>{
                 a.Handled=true;
@@ -384,12 +416,167 @@ class Watchkeeper:Window
                 if(IsLoaded && UpdateSwap.AwaitingStartup) _=Dispatcher.BeginInvoke(new Action(Close));
             };
             core.Navigate(Origin);
+            ClearStoredAutofill(core);
         }catch(Exception ex){
             CrashLog.Step("viewer failed to start: "+ex.GetType().FullName+": "+ex.Message);
             if(IsLoaded){
-            if(!UpdateSwap.AwaitingStartup) MessageBox.Show("Unable to open the chart. "+ex.Message,"Watchkeeper");
+            if(!UpdateSwap.AwaitingStartup) CrashLog.Offer("Unable to open the chart. "+ex.Message,"","Watchkeeper","--startup",0);
             Close();
         }}
+    }
+    // Bug reports: the page sends the draft and its listed settings; this
+    // host collects the diagnostics, removes personal details and keeps the
+    // finished ZIP in memory. Saving writes exactly the previewed bytes.
+    // Only SendReport uses the network, after the player ticked the consent
+    // box for this preview and clicked Send.
+    ReportPackage lastReport;
+    ReportSendSession sendSession;
+    // Screenshots the player captured or attached for the next preview. Held
+    // here, never as file paths in the page; shown back through api/report/shot.
+    readonly List<ReportScreenshot> reportShots=new List<ReportScreenshot>();
+    readonly System.Threading.CancellationTokenSource reportClosing=new System.Threading.CancellationTokenSource();
+    bool reportSending;
+    static readonly string RelayEndpoint=ReportSubmit.Endpoint(BuildInfo.RelayUrl);
+    static string ReadBody(Stream content){
+        if(content==null)throw new ArgumentException("The report request was empty.");
+        using(var mem=new MemoryStream()){
+            var buffer=new byte[8192];
+            int n;
+            while((n=content.Read(buffer,0,buffer.Length))>0){
+                mem.Write(buffer,0,n);
+                if(mem.Length>65536)throw new ArgumentException("The report draft is too long.");
+            }
+            return Encoding.UTF8.GetString(mem.ToArray());
+        }
+    }
+    static Dictionary<string,object> ParseBody(Stream content){
+        var parsed=new JavaScriptSerializer{MaxJsonLength=65536,RecursionLimit=8}.DeserializeObject(ReadBody(content)) as Dictionary<string,object>;
+        if(parsed==null)throw new ArgumentException("The report request was not understood.");
+        return parsed;
+    }
+    static string Text(Dictionary<string,object> data,string key){
+        object v;
+        return data.TryGetValue(key,out v) && v is string?(string)v:"";
+    }
+    async System.Threading.Tasks.Task<string> PreviewReport(Stream content){
+        var data=ParseBody(content);
+        var draft=new ReportDraft{Kind=Text(data,"kind"),Title=Text(data,"title"),Details=Text(data,"details"),
+            Level=ReportDraft.ParseLevel(Text(data,"level"))};
+        draft.Screenshots.AddRange(reportShots);
+        object viewer;
+        data.TryGetValue("viewer",out viewer);
+        byte[] live=null;
+        using(var s=typeof(Watchkeeper).Assembly.GetManifestResourceStream("Watchkeeper.Live.lua"))
+            if(s!=null)using(var m=new MemoryStream()){s.CopyTo(m);live=m.ToArray();}
+        var src=ReportSources.Current(BuildInfo.Version,BuildInfo.Repository,live,"Watchkeeper window");
+        src.ReporterSha256=ReporterBuild.Sha256;
+        var package=await System.Threading.Tasks.Task.Run(()=>ReportPackage.Build(draft,src,viewer as Dictionary<string,object>,DateTime.UtcNow));
+        lastReport=package;
+        sendSession=null;
+        CrashLog.Step("report prepared: "+package.Id+" ("+package.Screenshots.Count+" screenshots)");
+        var json=package.PreviewJson();
+        // Reports over the sending limit say so in the preview; nothing is cut to fit.
+        var oversize=RelayEndpoint!=null?ReportSubmit.OversizeMessage(package):null;
+        if(oversize!=null && json.EndsWith("}",StringComparison.Ordinal))
+            json=json.Substring(0,json.Length-1)+",\"oversize\":"+new JavaScriptSerializer().Serialize(oversize)+"}";
+        return json;
+    }
+    string ShotsJson(){
+        return new JavaScriptSerializer().Serialize(new {shots=reportShots.Select(x=>new {sha256=x.Sha256,width=x.Width,height=x.Height,
+            bytes=x.Jpeg.Length,source=x.Source}).ToList(),max=ReportImages.MaxCount});
+    }
+    // Only when the player clicks Capture: the page hides the dialog first,
+    // then this captures what Watchkeeper's own window shows. Nothing else.
+    async System.Threading.Tasks.Task<string> CaptureShot(){
+        if(reportShots.Count>=ReportImages.MaxCount)return "{\"error\":\"Attach up to 3 screenshots.\"}";
+        byte[] png;
+        using(var mem=new MemoryStream()){
+            await view.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,mem);
+            png=mem.ToArray();
+        }
+        var shot=await System.Threading.Tasks.Task.Run(()=>ReportImages.FromBytes(png));
+        shot.Source="Watchkeeper window";
+        return AddShot(shot);
+    }
+    async System.Threading.Tasks.Task<string> AttachShot(){
+        if(reportShots.Count>=ReportImages.MaxCount)return "{\"error\":\"Attach up to 3 screenshots.\"}";
+        await System.Threading.Tasks.Task.Yield();
+        var dialog=new Microsoft.Win32.OpenFileDialog{Filter="Screenshots (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp",
+            Title="Attach a screenshot",Multiselect=false,CheckFileExists=true,
+            InitialDirectory=Environment.GetFolderPath(Environment.SpecialFolder.MyPictures)};
+        if(!IsLoaded || dialog.ShowDialog(this)!=true)return ShotsJson();
+        var path=dialog.FileName;
+        var shot=await System.Threading.Tasks.Task.Run(()=>ReportImages.FromFile(path));
+        return AddShot(shot);
+    }
+    string AddShot(ReportScreenshot shot){
+        if(reportShots.Any(x=>x.Sha256==shot.Sha256))return "{\"error\":\"That screenshot is already attached.\"}";
+        if(reportShots.Count>=ReportImages.MaxCount)return "{\"error\":\"Attach up to 3 screenshots.\"}";
+        reportShots.Add(shot);
+        CrashLog.Step("report screenshot added ("+reportShots.Count+")");
+        return ShotsJson();
+    }
+    string RemoveShot(Stream content){
+        var sha=Text(ParseBody(content),"sha256");
+        reportShots.RemoveAll(x=>x.Sha256==sha);
+        return ShotsJson();
+    }
+    byte[] ShotImage(string sha){
+        var shot=reportShots.Concat(lastReport!=null?lastReport.Screenshots:Enumerable.Empty<ReportScreenshot>()).FirstOrDefault(x=>x.Sha256==sha);
+        return shot==null?null:shot.Jpeg;
+    }
+    [DllImport("shell32.dll",CharSet=CharSet.Unicode)]
+    static extern int SHGetKnownFolderPath(ref Guid id,uint flags,IntPtr token,out IntPtr path);
+    static string Downloads(){
+        try{
+            var id=new Guid("374DE290-123F-4565-9164-39C4925E467B");
+            IntPtr p;
+            if(SHGetKnownFolderPath(ref id,0,IntPtr.Zero,out p)==0)
+                try{return Marshal.PtrToStringUni(p);}finally{Marshal.FreeCoTaskMem(p);}
+        }catch(Exception){}
+        return Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+    }
+    async System.Threading.Tasks.Task<string> ExportReport(Stream content){
+        var id=Text(ParseBody(content),"id");
+        var package=lastReport;
+        if(package==null || package.Id!=id)return "{\"error\":\"Preview the report again before saving it.\"}";
+        // Return from the WebView event before opening a native dialog.
+        await System.Threading.Tasks.Task.Yield();
+        var dialog=new Microsoft.Win32.SaveFileDialog{FileName=package.FileName,DefaultExt=".zip",Filter="ZIP archive (*.zip)|*.zip",
+            InitialDirectory=Downloads(),Title="Save Watchkeeper report",AddExtension=true,OverwritePrompt=true};
+        if(!IsLoaded || dialog.ShowDialog(this)!=true)return "{\"status\":\"cancelled\"}";
+        // The previewed report plus every screenshot.
+        File.WriteAllBytes(dialog.FileName,package.ExportZip());
+        CrashLog.Step("report saved: "+package.Id);
+        return new JavaScriptSerializer().Serialize(new {status="saved",id=package.Id,file=Path.GetFileName(dialog.FileName),
+            folder=ReportRedactor.ForCurrentUser(null,null).Clean(Path.GetDirectoryName(dialog.FileName))});
+    }
+    async System.Threading.Tasks.Task<string> SendReport(Stream content){
+        var data=ParseBody(content);
+        var id=Text(data,"id");
+        object agreed;
+        var package=lastReport;
+        if(package==null || package.Id!=id)return "{\"error\":\"Preview the report again before sending it.\"}";
+        if(!data.TryGetValue("consent",out agreed) || !(agreed is bool) || !(bool)agreed)
+            return "{\"error\":\"Tick the box to agree to sending this report first.\"}";
+        if(reportSending)return "{\"error\":\"A report is already being sent.\"}";
+        reportSending=true;
+        // Try again repeats only what didn't arrive: never the report itself once it has.
+        if(sendSession==null)sendSession=new ReportSendSession(package,"app",BuildInfo.Version,RelayEndpoint);
+        var session=sendSession;
+        string text;
+        try{
+            text=await session.Run(true,reportClosing.Token);
+        }catch(OperationCanceledException){
+            return "{\"error\":\"Sending was cancelled.\"}";
+        }finally{reportSending=false;}
+        var o=session.Last;
+        CrashLog.Step("report send: "+(o!=null?o.Name+(o.Code.Length>0?" ("+o.Code+")":""):"screenshots only")+
+            ", screenshots "+session.ShotsArrived+"/"+session.Shots.Length+
+            string.Concat(session.Shots.Where(x=>x!=null && !x.Sent).Select(x=>" #"+x.Screenshot+" "+x.Name+(x.Code.Length>0?" ("+x.Code+")":""))));
+        return new JavaScriptSerializer().Serialize(new {id=package.Id,result=o!=null?o.Name:"",sent=session.Complete,
+            arrived=session.ReportArrived,partial=session.ReportArrived && !session.Complete,message=text,
+            shots=session.Shots.Select(x=>x!=null && x.Sent).ToList()});
     }
     bool TrustedAction(CoreWebView2WebResourceRequest request,string header){
         var headers=request.Headers;
@@ -517,6 +704,31 @@ class Watchkeeper:Window
             }
             return;
         }
+        if(e.Request.Method=="POST" && (e.Request.Uri==Origin+"api/report/preview" || e.Request.Uri==Origin+"api/report/export" ||
+                e.Request.Uri==Origin+"api/report/shots/capture" || e.Request.Uri==Origin+"api/report/shots/attach" ||
+                e.Request.Uri==Origin+"api/report/shots/remove" || (RelayEndpoint!=null && e.Request.Uri==Origin+"api/report/send"))){
+            var wait=e.GetDeferral();
+            string data;
+            try{
+                data=!TrustedAction(e.Request,"X-Watchkeeper-Report")?"{\"error\":\"This request was refused.\"}":
+                    e.Request.Uri.EndsWith("preview",StringComparison.Ordinal)?await PreviewReport(e.Request.Content):
+                    e.Request.Uri.EndsWith("send",StringComparison.Ordinal)?await SendReport(e.Request.Content):
+                    e.Request.Uri.EndsWith("shots/capture",StringComparison.Ordinal)?await CaptureShot():
+                    e.Request.Uri.EndsWith("shots/attach",StringComparison.Ordinal)?await AttachShot():
+                    e.Request.Uri.EndsWith("shots/remove",StringComparison.Ordinal)?RemoveShot(e.Request.Content):
+                    await ExportReport(e.Request.Content);
+            }catch(Exception ex){
+                CrashLog.Step("report failed: "+ex.GetType().FullName);
+                data=new JavaScriptSerializer().Serialize(new {error="Watchkeeper couldn't prepare the report. "+
+                    (ex is ArgumentException || ex is InvalidDataException?ex.Message:"Try again, or use Copy for Discord.")});
+            }
+            try{
+                if(IsLoaded)e.Response=env.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(data)),200,"OK",
+                    "Content-Type: application/json; charset=utf-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff");
+            }catch(Exception){ /* The window may have closed. */ }
+            finally{try{wait.Complete();}catch(Exception){}}
+            return;
+        }
         const string check=Origin+"api/updates?repo=";
         if(e.Request.Method=="GET" && e.Request.Uri.StartsWith(check,StringComparison.Ordinal)){
             var wait=e.GetDeferral();
@@ -537,7 +749,14 @@ class Watchkeeper:Window
             if(req.Method=="GET" && req.Uri.StartsWith(Origin,StringComparison.Ordinal)){
                 var key=req.Uri.Substring(Origin.Length);
                 if(key=="") key="index.html";
-                if(key=="api/update-info"){
+                if(key=="api/report/info"){
+                    mime="application/json";body=Encoding.UTF8.GetBytes("{\"levels\":[\"basic\",\"standard\",\"extended\"],\"screenshots\":true,\"send\":"+(RelayEndpoint!=null?"true":"false")+"}");
+                }else if(key=="api/report/shots"){
+                    mime="application/json";body=Encoding.UTF8.GetBytes(ShotsJson());
+                }else if(key.StartsWith("api/report/shot?sha256=",StringComparison.Ordinal)){
+                    var image=ShotImage(key.Substring("api/report/shot?sha256=".Length));
+                    if(image!=null){mime="image/jpeg";body=image;}
+                }else if(key=="api/update-info"){
                     mime="application/json";body=Encoding.UTF8.GetBytes(ReleaseFeed.Info);
                 }else if(key=="api/live"){
                     mime="application/json";body=Voyage.LiveJson();
