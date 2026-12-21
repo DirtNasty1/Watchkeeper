@@ -165,19 +165,41 @@ function makeFeedback({$,modal,icon,context}){
    if(Number.isInteger(data.max))maxShots=data.max;
    drawShots();
   }
+  // A screenshot change builds a new report, so the one shown can no longer be
+  // sent or saved from the moment the change begins, even if it is cancelled.
+  let consentLocked=false;
+  function shotChange(){
+   shotBusy=true;
+   consent.checked=false;
+   consentLocked=consent.disabled;
+   consent.disabled=true;
+   send.disabled=true;
+   save.disabled=true;
+   drawShots();
+  }
+  // If nothing changed (for example Attach was cancelled), the same report
+  // stays, and the player ticks the box again to send it.
+  function shotDone(){
+   shotBusy=false;
+   consent.checked=false;
+   consent.disabled=consentLocked && !(arrived && !sent);
+   send.disabled=true;
+   save.disabled=busy;
+   drawShots();
+  }
   async function removeShot(x,again){
    if(shotBusy||busy)return;
-   shotBusy=true;
+   shotChange();
    try{useShots(await post('/api/report/shots/remove',{sha256:x.sha256}))}
    catch(error){message(error.message)}
-   finally{shotBusy=false;drawShots()}
+   finally{shotDone()}
    // A new report without it: consent is asked again.
    closePreview();refresh();
    if(again&&prepared)previewButton.onclick();
   }
   capture.onclick=async()=>{
    if(shotBusy||busy)return;
-   shotBusy=true;drawShots();
+   shotChange();
    const dialog=$('#dialog');
    message('Capturing the Watchkeeper window\u2026');
    // Hide this dialog so the capture shows Watchkeeper itself, then bring it back.
@@ -189,20 +211,23 @@ function makeFeedback({$,modal,icon,context}){
     useShots(data);closePreview();refresh();
     message('Screenshot added. Check it below; remove it if it shows anything you don\u2019t want to share.');
    }catch(error){dialog.classList.remove('capturing');message(error.message)}
-   finally{dialog.classList.remove('capturing');shotBusy=false;drawShots()}
+   finally{dialog.classList.remove('capturing');shotDone()}
   };
   attach.onclick=async()=>{
    if(shotBusy||busy)return;
-   shotBusy=true;drawShots();
+   shotChange();
    try{
     const before=shots.length;
-    useShots(await post('/api/report/shots/attach',{}));
+    useShots(await post('/api/report/shots/attach',{},0));
     if(shots.length!==before){closePreview();refresh();message('Screenshot added. It was resized and its hidden details (such as location and camera data) were removed.')}
    }catch(error){message(error.message)}
-   finally{shotBusy=false;drawShots()}
+   finally{shotDone()}
   };
-  async function post(path,body){
-   const response=await fetch(path,{method:'POST',cache:'no-store',signal:AbortSignal.timeout(120000),
+  // Saving and attaching wait for a Windows file dialog, which may stay open
+  // for as long as the player likes, and sending is bounded by the host for
+  // each upload; only those requests have no time limit here.
+  async function post(path,body,limit=120000){
+   const response=await fetch(path,{method:'POST',cache:'no-store',signal:limit?AbortSignal.timeout(limit):undefined,
     headers:{'Content-Type':'application/json','X-Watchkeeper-Report':'1'},body:JSON.stringify(body)});
    if(!response.ok)throw Error('Watchkeeper couldn\u2019t prepare the report.');
    const data=await response.json();
@@ -210,8 +235,11 @@ function makeFeedback({$,modal,icon,context}){
    return data;
   }
   previewButton.onclick=async()=>{
-   if(!prepared||busy)return;
-   const mine=++ticket;
+   if(!prepared||busy||shotBusy)return;
+   // Every preview is a new report with a new ID: the earlier one, and the
+   // consent given for it, are discarded before anything new is collected.
+   closePreview();
+   const mine=ticket;
    busy=true;previewButton.disabled=true;drawShots();
    message('Collecting diagnostics\u2026');
    try{
@@ -235,6 +263,7 @@ function makeFeedback({$,modal,icon,context}){
      'Send this report and every file listed above to the Watchkeeper developers.';
     $('#reportSummary').textContent='Report '+data.id+' \u00b7 '+data.files.length+' files \u00b7 '+WatchkeeperReport.size(data.bytes)+' ZIP'+
      (pics.length?' \u00b7 '+pics.length+(pics.length===1?' screenshot':' screenshots'):'');
+    consent.checked=false;send.disabled=true;
     reportView.hidden=false;
     // Too large to send: explained before consent. Saving still works.
     if(canSend&&typeof data.oversize==='string'){consent.disabled=true;send.disabled=true;message(data.oversize);return;}
@@ -248,27 +277,27 @@ function makeFeedback({$,modal,icon,context}){
    }
   };
   save.onclick=async()=>{
-   if(!report||busy)return;
+   if(!report||busy||shotBusy)return;
    const mine=ticket,id=report.id;
    busy=true;save.disabled=true;
    try{
-    const data=await post('/api/report/export',{id});
+    const data=await post('/api/report/export',{id},0);
     if(active()&&mine===ticket)message(data.status==='saved'?'Saved '+data.file+' to '+data.folder+'. Report ID: '+id:'The report was not saved.');
    }catch(error){
     if(active()&&mine===ticket)message(error.message);
    }finally{busy=false;save.disabled=false}
   };
-  consent.onchange=()=>{send.disabled=!consent.checked||busy||sent};
+  consent.onchange=()=>{send.disabled=!consent.checked||busy||shotBusy||sent};
   // Sends the previewed ZIP. The host refuses without the consent flag and
   // reaches the network only here; saving keeps working whatever happens.
   send.onclick=async()=>{
-   if(!report||busy||sent||!consent.checked)return;
+   if(!report||busy||shotBusy||sent||!consent.checked)return;
    const mine=ticket,id=report.id;
    busy=true;send.disabled=true;save.disabled=true;consent.disabled=true;
    send.textContent='Sending\u2026';
    message('Sending report '+id+'\u2026');
    try{
-    const data=await post('/api/report/send',{id,consent:true});
+    const data=await post('/api/report/send',{id,consent:true},0);
     if(!active()||mine!==ticket)return;
     sent=data.sent===true;
     // Diagnostics arrived but a screenshot didn't: Try again sends only what is missing.

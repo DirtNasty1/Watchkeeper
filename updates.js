@@ -35,7 +35,7 @@ function makeUpdateChecker({$,modal,icon,esc,get,set,canPrompt=()=>true}){
   for(const line of lines.slice(start+1)){
    if(start>=0?/^#{1,2}\s/.test(line):/^#{1,2}\s+(install|updat|other files|download)/i.test(line))break;
    const text=line.replace(/^#{1,6}\s+/,'').replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/g,'$1')
-    .replace(/\*\*|`/g,'').trim();
+    .replace(/\*\*|`/g,'').replace(/(^|[^\w*])([*_])(?=\S)(.*?\S)\2(?![\w*])/g,'$1$3').trim();
    if(text)body.push(esc(text));
   }
   if(!body.length)return 'See the release page for details.';
