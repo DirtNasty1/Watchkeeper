@@ -58,8 +58,77 @@ jobs:
 
           version = release["tag_name"]
           release_url = release["html_url"]
-          notes = release.get("body") or "See GitHub for release details."
+          body = (release.get("body") or "").replace("\r\n", "\n").replace("\r", "\n")
           color = 16753920
+
+          # Discord limits an embed description to 4096 characters, counted
+          # here in UTF-16 units so emojis can never push a post over it.
+          DESCRIPTION_LIMIT = 4096
+
+          def size(text):
+              return len(text.encode("utf-16-le")) // 2
+
+          def patch_notes(text):
+              """The short '## Patch notes' section only, as whole items."""
+              lines = text.split("\n")
+              start = next(
+                  (i + 1 for i, line in enumerate(lines)
+                   if line.strip().lower() == "## patch notes"),
+                  None
+              )
+              if start is None:
+                  return []
+              section = []
+              for line in lines[start:]:
+                  if line.startswith("## "):
+                      break
+                  section.append(line.rstrip())
+              # A bullet keeps its indented continuation lines; other text is
+              # kept as whole paragraphs. Nothing is ever split mid-item.
+              items, current = [], []
+              for line in section:
+                  starts_item = line.lstrip()[:2] in ("- ", "* ", "+ ") and not line.startswith((" ", "\t"))
+                  if not line.strip() or starts_item:
+                      if current:
+                          items.append("\n".join(current))
+                      current = [line] if line.strip() else []
+                  else:
+                      current.append(line)
+              if current:
+                  items.append("\n".join(current))
+              return [item for item in items if item.strip()]
+
+          def is_bullet(item):
+              return item[:2] in ("- ", "* ", "+ ")
+
+          def join(items):
+              # Bullets stay one list; paragraphs keep a blank line around them.
+              text = ""
+              for i, item in enumerate(items):
+                  if i:
+                      text += "\n" if is_bullet(item) and is_bullet(items[i - 1]) else "\n\n"
+                  text += item
+              return text
+
+          def short_notes(links):
+              """Whole patch-note items that fit, then the links."""
+              more = "More details are in the full release notes."
+              items = patch_notes(body)
+              if not items:
+                  return "See the full release notes for this version." + links
+              kept = []
+              for item in items:
+                  reserve = "\n\n" + more if len(kept) + 1 < len(items) else ""
+                  if size(join(kept + [item]) + reserve + links) > DESCRIPTION_LIMIT:
+                      break
+                  kept.append(item)
+              text = join(kept)
+              if len(kept) < len(items):
+                  text = (text + "\n\n" if text else "") + more
+              return text + links
+
+          if not patch_notes(body):
+              print("No '## Patch notes' section; posting only a pointer and the links.")
 
           installer = next(
               (
@@ -126,8 +195,7 @@ jobs:
 
           announcement_embed = {
               "title": f"Watchkeeper {version} Released!",
-              "description": (
-                  notes[:3300] +
+              "description": short_notes(
                   f"\n\n[Download Windows Installer]({installer})"
                   f"\n[Full Release Details]({release_url})"
               ),
@@ -139,7 +207,9 @@ jobs:
 
           changelog_embed = {
               "title": f"Changelog - {version}",
-              "description": notes[:3700],
+              "description": short_notes(
+                  f"\n\n[Full Release Details]({release_url})"
+              ),
               "url": release_url,
               "color": color
           }

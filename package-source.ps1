@@ -9,7 +9,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $sourceFiles = @(
     '.gitattributes','.gitignore','LICENSE','README.md','README.txt','THIRD_PARTY.md',
     'package.json','package-lock.json','package-source.ps1','settings.example.json',
-    'release.js','updates.js','updates.css','test-release.cjs','test-updates.cjs',
+    'release.js','updates.js','updates.css','test-release.cjs','test-updates.cjs','.github/workflows/discord-release.yml','test-discord-release.cjs',
     'feedback-model.js','feedback.js','feedback.css','test-feedback.cjs','report-model.js','test-report.cjs',
     'desktop/ReportRedactor.cs','desktop/ReportDiagnostics.cs','desktop/ReportPackage.cs','desktop/TestReport.cs',
     'desktop/ReporterCore.cs','desktop/ReporterWindow.cs','desktop/ReporterInstall.cs','desktop/ReporterShortcut.cs','desktop/TestReporter.cs',
