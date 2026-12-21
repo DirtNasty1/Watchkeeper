@@ -1,0 +1,398 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+'use strict';
+const assert=require('node:assert/strict');
+const test=require('node:test');
+const fs=require('node:fs');
+const path=require('node:path');
+require('./item-icons.js');
+const {render}=globalThis.ItemIcons;
+
+// Regression fixtures contain only game asset identifiers. No quantities,
+// container names, player identifiers, world coordinates or save contents.
+const inventory=`
+Aluminium_Scraps Ammo_Bolt_Rifle_762 Ammo_Bolt_Sniper_127_Lux Ammo_Bolt_Sniper_Rod Ammo_FlexImpact
+Ammo_ShardStorm Ammo_Tracer Ammo_TriComposite Cable_Electricity Cable_Fuel Cable_Gas Cable_Water
+Cartridge_100MDash Cartridge_Javelin Cartridge_Last_Bastions Cartridge_Mod_Jogeir_Guitar_Slinger
+Cartridge_Mod_Jogeir_Key Cartridge_Mod_Jogeir_TouchinTheChip Cartridge_Mod_PM_Second_Reality
+Cartridge_Mod_PM_Starshine Cartridge_Mod_Roz_roz_Breakdown Cartridge_Mod_Roz_roz_Fluctuations
+Cartridge_Mod_Roz_roz_Lonelies Cartridge_TripleJump Cash_Fabric_Scraps Cash_Plastic_Scraps
+Consumable_Battery Consumable_BatteryLarge Consumable_BatteryMedium Consumable_ChargeInjector
+Copper_Scraps Equipment_Back_Petrol_Medium Equipment_HeadLight Fabric_Scraps Food_Endura-Growth
+Food_High-FatEnergy Food_ImmuneBoost Food_Mind_Surge Food_MuscleFortification Food_Nutri-Core
+Glass_Scraps HiTech_Scraps ItemLoot_Robot_Mosquito_00 ItemLoot_Swarm_Electric ItemLoot_Swarm_Night
+ItemLoot_Teddy_01 ItemLoot_Teddy_02 Item_Equipment_Glowstick Item_Module_Enhancer_Quantum_Duplicator
+Item_SUModule_BatterySmall Item_SUModule_DieselSmall Item_SUModule_PetrolSmall Material_Aluminium
+Material_Bio_Dark Material_Bio_Flesh Material_Bio_Light Material_Bio_Organic Material_Bio_SeaWeed
+Material_Bio_Waste Material_CarbonFiber Material_Copper Material_Fabric Material_Food_Carbohydrate
+Material_Food_Fat Material_Food_Protein Material_Glass Material_Gold Material_Iron Material_Neutronium
+Material_PlasmaGel Material_Plastic Material_Polyurethane Material_Rubber Material_Silicon
+Material_StainlessSteel Material_Titanium Memory_BasketBall_Blue Memory_Books_Encyclopedia
+Memory_Books_FirstAid Memory_Books_Meditation Memory_Books_Programming Memory_Books_Sudoku
+Memory_Books_SunTzu Memory_Books_Tommy Memory_BowlingBall Memory_BowlingPin Memory_Camera Memory_Compass
+Memory_Crayon Memory_Drawings_Biology Memory_Drawings_Blueprints Memory_Drawings_Cards
+Memory_Drawings_Diagrams Memory_Drawings_Kids Memory_Drawings_Letters Memory_Drawings_Logs
+Memory_Drawings_MCogni Memory_Drawings_MSurvival Memory_Drawings_Maps Memory_Drawings_Music
+Memory_Drawings_Notes Memory_Drawings_Plans Memory_Guitar Memory_Mirror Memory_MysteryBox
+Memory_SmallTree2 Memory_Stopwatch Metal_Scraps Paint_DinoNite Paint_Electric Paint_ExoBuilt
+Paint_Fossil Paint_France Paint_Holland Paint_Mermaid Paint_Octopus2 Paint_Rebel Paint_Sandman
+Paint_Skull Paint_Skull2 Paint_Suomi Paint_Viking Part_AdvancedAlloyMesh Part_AlloyFrame
+Part_BatteryCell Part_CompressionPump Part_ConnectorPorts Part_CoolingSystem Part_FilteringSystem
+Part_Grenade_Ignition Part_LogicChip Part_NanoFabricMesh Part_SolarCells Part_StorageCylinder
+Part_TurbineBlade Pigment_Carbon_Black Pigment_Chromium_Oxide_Green Pigment_Cobalt_Aluminate_Blue
+Pigment_Iron_Oxide_Red Pigment_Titanium_Dioxide_White Plastic_Scraps Rubber_Scraps Seed_Coffee
+Tech_Scraps Weapon_BoltGun_Pistol Weapon_Flamethrower Weapon_GrenadePetrolBig Wire_Scraps
+`.trim().split(/\s+/).map(id=>"DA_"+id);
+const additional=`
+AmmoBox_FlexImpact AmmoBox_HeavyDutySlammers AmmoBox_TheRod AmmoBox_Tracer AmmoBox_TriComposite
+Cable_Extender_Electricity Cable_Extender_Fuel Cable_Extender_Gas Cable_Extender_Water
+Cartridge_Mod_Jogeir_Chiptropolis Cartridge_Mod_Jogeir_Poushki Cartridge_Mod_PM_Turbulence
+Equipment_Back_Battery_Large Equipment_Back_Battery_Medium Equipment_Back_Battery_Small
+Equipment_Back_Petrol_Large Equipment_Back_Petrol_Small Equipment_Binoculars Equipment_DismantleTool
+Equipment_LightLancer_HeadLight Equipment_Melee_Crowbar Equipment_Nebula_HeadLight Equipment_NightVision
+Equipment_RepairTool Food_Neuro-Boost Food_PhysiqueFuel ItemLoot_Car ItemLoot_Car_Door
+ItemLoot_CrateLarge ItemLoot_CrateSmall ItemLoot_DisplayBroken_New ItemLoot_DisplayBroken_Small
+ItemLoot_GasBoilerPart ItemLoot_HousePlant_01 ItemLoot_LaserBob ItemLoot_Lazarus_Tech_1
+ItemLoot_Lazarus_Tech_2 ItemLoot_Lazarus_Tech_3 ItemLoot_Lazarus_Tech_4 ItemLoot_Metal_00
+ItemLoot_Metal_02 ItemLoot_Metal_03 ItemLoot_Metal_05 ItemLoot_Metal_06 ItemLoot_Metal_07
+ItemLoot_Metal_Stair_02 ItemLoot_Robot_01 ItemLoot_Robot_02 ItemLoot_Robot_03 ItemLoot_Robot_04
+ItemLoot_Robot_05 ItemLoot_Robot_06 ItemLoot_Robot_07 ItemLoot_Robot_08 ItemLoot_Robot_09
+ItemLoot_Robot_10 ItemLoot_Robot_11 ItemLoot_Robot_13 ItemLoot_Robot_14 ItemLoot_Robot_15
+ItemLoot_Robot_16 ItemLoot_Robot_17 ItemLoot_Robot_18 ItemLoot_Robot_19 ItemLoot_Robot_21
+ItemLoot_Robot_22 ItemLoot_Robot_23 ItemLoot_Robot_24 ItemLoot_Robot_25 ItemLoot_Robot_26
+ItemLoot_Robot_27 ItemLoot_Robot_28 ItemLoot_Robot_29 ItemLoot_Robot_30 ItemLoot_Robot_31
+ItemLoot_Robot_33 ItemLoot_Robot_34 ItemLoot_Robot_35 ItemLoot_Robot_36 ItemLoot_Robot_37
+ItemLoot_Robot_38 ItemLoot_Robot_39 ItemLoot_Robot_40 ItemLoot_Robot_41 ItemLoot_Robot_42
+ItemLoot_Robot_43 ItemLoot_Robot_Angel_00 ItemLoot_Robot_Angel_01 ItemLoot_Robot_Full
+ItemLoot_Robot_Mosquito_01 ItemLoot_Rollerboi ItemLoot_RottenShark ItemLoot_Scifi_01
+ItemLoot_SteelTubeA_New ItemLoot_SteelTubeB ItemLoot_StudyPlate ItemLoot_Swarm_Default ItemLoot_Tech_04
+ItemLoot_Tech_05 ItemLoot_Tech_06 ItemLoot_Tech_11 ItemLoot_Tech_12 ItemLoot_Tech_13 ItemLoot_Tech_14
+ItemLoot_Tech_15 ItemLoot_Tech_16 ItemLoot_Tech_Bed ItemLoot_TireA ItemLoot_TireB ItemLoot_TrashTrash
+ItemLoot_TrashTrash1 ItemLoot_TrashTrash10 ItemLoot_TrashTrash11 ItemLoot_TrashTrash13
+ItemLoot_TrashTrash14 ItemLoot_TrashTrash15 ItemLoot_TrashTrash16 ItemLoot_TrashTrash18
+ItemLoot_TrashTrash19 ItemLoot_TrashTrash2 ItemLoot_TrashTrash20 ItemLoot_TrashTrash21
+ItemLoot_TrashTrash22 ItemLoot_TrashTrash24 ItemLoot_TrashTrash3 ItemLoot_TrashTrash4
+ItemLoot_TrashTrash5 ItemLoot_TrashTrash6 ItemLoot_TrashTrash7 ItemLoot_TrashTrash8 ItemLoot_TrashTrash9
+ItemLoot_Trash_BunkBed_01 ItemLoot_Trash_BunkBed_02 ItemLoot_Trash_Couch_03 ItemLoot_Trash_Couch_04
+ItemLoot_Trash_Metal_Beam_03 ItemLoot_Trash_Metal_Beam_04 ItemLoot_Trash_Metal_Box_01
+ItemLoot_Trash_Metal_Box_02 ItemLoot_Trash_Metal_Cylinder_01 ItemLoot_Trash_Metal_Cylinder_02
+ItemLoot_Trash_Metal_Cylinder_03 ItemLoot_Trash_Metal_Cylinder_04 ItemLoot_Trash_Metal_Cylinder_05
+ItemLoot_Trash_Metal_Plate_01 ItemLoot_Trash_Metal_Stack_01 ItemLoot_Trash_Metal_Stack_02
+ItemLoot_Trash_Metal_Underwater_Scrap ItemLoot_Trash_RoomDivider_1m ItemLoot_Trash_RoomDivider_2m
+ItemLoot_Trash_Shelf_01 ItemLoot_Trash_Shelf_02 ItemLoot_Trash_Shelf_03 ItemLoot_Trash_SmallTable_02
+ItemLoot_Trash_SmallTable_03 ItemLoot_Trash_SmallTable_04 ItemLoot_Trash_SofaChair_03
+ItemLoot_Trash_SofaChair_04 ItemLoot_TrashbinBio ItemLoot_TrashbinGlass ItemLoot_TrashbinPlastic
+Item_DieselEngineCylinder Item_DieselEngineCylinder_Booster Item_DieselEngineCylinder_SuperBooster
+Item_ElectricEngineCylinder Item_ElectricEngineCylinder_Booster Item_ElectricEngineCylinder_SuperBooster
+Item_Equipment_DepthGlow Item_HornBuildable Item_Human_Pod Item_Module_Boat_Stabilizer
+Item_Module_Compost Item_Module_DieselGenerator Item_Module_DistillationTower
+Item_Module_ElectricGenerator Item_Module_Enhancer_Conservation_Coil
+Item_Module_Enhancer_Efficiency_Matrix Item_Module_Enhancer_Resource_Optimizer
+Item_Module_Enhancer_Voltage_Minimizer Item_Module_Fabricator Item_Module_FoodProcessor
+Item_Module_Forklift Item_Module_GroundSolarPanel Item_Module_Harpoon Item_Module_LargeDieselTank
+Item_Module_LargeO2tank Item_Module_LargePetrolTank Item_Module_LargeWaterTank Item_Module_MediumBattery
+Item_Module_O2Generator Item_Module_PoleSolarPanel Item_Module_PoleSolarPaneltier3
+Item_Module_PortableElectricGenerator Item_Module_PortableO2Generator
+Item_Module_PortablePetrolGenerator Item_Module_Recycler Item_Module_Sonar Item_Module_WaterPurifier
+Item_Module_WindTurbine Item_Module_WindTurbineMedium Item_Module_WindTurbine_Small
+Item_MountedCable_Electric Item_MountedCable_Electric_Thin Item_MountedCable_Fuel
+Item_MountedCable_Fuel_Thin Item_MountedCable_Gas Item_MountedCable_Gas_Thin Item_MountedCable_Water
+Item_MountedCable_Water_Thin Item_PlayerBoxLarge Item_PlayerBoxMedium Item_PlayerBoxSmall Item_PoleLight
+Item_PoleLight_2 Item_PoleLight_3 Item_SUModule_FreshWaterSmall Item_SUModule_OxygenSmall Item_SeaMine
+Memory_AshNotebook Memory_BasketBall Memory_Toy Metal_Trash_19 Module_WallSocket_Electric
+NPC_EggSack_Night_Water Paint_Canada Paint_Flower Paint_Moses Paint_OldTimey Paint_Puzzle Paint_Razzle
+Paint_Undersea Paint_WallArt Part_ConduitWiring Part_CoolingRadiator Part_DataStorageChip
+Part_DisplayScreen Part_IsotopeStabilizer Part_MagneticCoil Part_OpticalLens Part_PowerCore
+Part_StorageMatrix Prop_BarrelMetal Prop_BarrelMetal_B Prop_BarrelMetal_Rusty_A Prop_Bollard
+Prop_Bollard_Slippery Prop_Bollard_Traffic Prop_Coffee_Kettle Prop_ControlRoom_Table_02
+Prop_ControlRoom_Table_04 Prop_ForkliftPallet Prop_Fryingpan Prop_Iron_Beam_Long Prop_Iron_Beam_Medium
+Prop_Kettle Prop_Pan Prop_PlasticPallet Prop_PlasticPalletB Prop_Pot Prop_Shelf_Wall_Small
+Trash_CardboardBoxA_01 Trash_CardboardBoxA_02 Trash_CardboardBoxA_03 Trash_CardboardBoxA_04
+Trash_DiscardedFabrics Trash_SUModule_Battery_Small Trash_Trash_01 Trash_Trash_06 Trash_Trash_09
+Trash_Trash_10 Trash_Wires Ultra_Tech_Scrap Weapon_Attachment_Barrel_Breacher
+Weapon_Attachment_Barrel_Supressor Weapon_Attachment_Laser Weapon_Attachment_Magazine_127_5
+Weapon_Attachment_Magazine_762_30 Weapon_Attachment_Magazine_900_8 Weapon_Attachment_ResourceDisplay
+Weapon_Attachment_Sight_RedDot Weapon_BoltGun Weapon_BoltGun_Sniper Weapon_ElectricPistol
+Weapon_FlamethrowerPistol Weapon_GrenadeElectric Weapon_GrenadeElectricBig Weapon_GrenadeOxygen
+Weapon_GrenadeOxygenBig Weapon_GrenadePetrol
+`.trim().split(/\s+/).map(id=>"DA_"+id);
+
+// Additional Steam build 27464364 records, including props and test variants.
+// This checks lookup coverage even for records without usable game artwork.
+const catalog=`
+Equipment_Armor_Chest_Heavy Equipment_ArmorChestHeavy Equipment_Armor_Chest_Light
+Equipment_ArmorChestLight Equipment_Armor_Chest_Medium Equipment_ArmorChestMedium
+Equipment_Armor_Chest_Reinforced Equipment_Armor_Head Equipment_Armor_Head_Heavy
+Equipment_ArmorHeadHeavy Equipment_Armor_Head_Light Equipment_ArmorHeadLight
+Equipment_ArmorHeadMedium Equipment_Armor_Head_Medium Equipment_Armor_Head_Reinforced
+Equipment_Armor_Legs_BugStompers Equipment_ArmorLegsHeavy Equipment_Armor_Legs_Heavy
+Equipment_Armor_Legs_Light Equipment_ArmorLegsLight Equipment_Armor_Legs_Medium
+Equipment_ArmorLegsMedium Equipment_Armor_Legs_Reinforced Equipment_Armor_Shoulder
+Weapon_Attachment_Back_IronSight Weapon_Attachment_Barrel_Extender
+Weapon_Attachment_Barrel_Stabilizer Weapon_Attachment_Cassette_A Weapon_Attachment_Cassette_B
+Weapon_Attachment_FlashLight Weapon_Attachment_IronSight Weapon_Attachment_Sight_Optical Cable_Data
+Cable_Harpoon Cable_Hook Cable_Mooring Cable_Extender_Data
+Cable_Extender_Wall_MultipleSocket_LevelOnly Harpoon_Attachment Hook_Attachment
+Module_WallSocket_Data Module_WallSocket_Fuel Module_WallSocket_Gas Module_WallSocket_Water
+Module_Wireless_Relay Module_WirelessResourceTransmitter
+Module_WirelessResourceTransmitter_Socket_Electricity Mooring_Socket Item_Wall_Extender
+Item_MountedCable_Data Item_MountedCable_Data_Thick Item_MountedCable_Data_Thin
+Item_MountedCable_Electric_Thick Item_MountedCable_Fuel_Thick Item_MountedCable_Gas_Thick
+Item_MountedCable_Water_Thick Cartridge_Amiga_Boing_Ball Cartridge_Mod_Manifest_Chant
+Cartridge_Mod_MixTape Cartridge_Mod_Roz_roz_Angerkoski Cartridge_Mod_Test_1
+Cartridge_Mod_Xmas_SilentNight Cartridge_Mod_Xmas_SleighRide Cartridge_Mosetris Cartridge_Multima_XI
+Consumable_FerrofluidInjector_Carry Consumable_FerrofluidInjector_Cold
+Consumable_FerrofluidInjector_Speed Consumable_FerrofluidInjector_Stabilizer Consumable_RecallPrimer
+Item_DieselEngineCylinder_CheatBooster Item_DieselEngineCylinder_Eco
+Item_ElectricEngineCylinder_CheatBooster Item_ElectricEngineCylinder_Eco Item_PetrolEngineCylinder
+Item_PetrolEngineCylinder_Booster Item_PetrolEngineCylinder_CheatBooster
+Item_PetrolEngineCylinder_Eco Item_PetrolEngineCylinder_SuperBooster Equipment_BotController
+Equipment_FarmingTool Equipment_Recovery_Generator Equipment_ScanTool Equipment_Telescope
+Equipment_WaterJet Equipment_WaterJet_V2 Equipment_Eclipse_HeadLight Equipment_UV_HeadLight
+Equipment_UVLightVision Food_Bone-Fortify Food_Digestive_Overdrive Food_Genesis_Prime
+Food_Hyper-Evolution Food_MegaFat Food_MitochondrialSurge Food_NaniteInfusion
+Material_Food_Bioregulator Material_Food_Calcium Material_Food_Human_Growth_Hormone
+Material_Food_MitochondrialAmplifier Material_Food_Nanite_Nutrient Material_Food_Omega-3
+Material_Food_Vitamind Weapon_Grenade_Decoy Weapon_Grenade_Swarm_Sweetheart
+Item_InventoryContainerSmall Item_InventoryContainerSocket Item_RocketRewardBox
+Item_ShippingContainer Item_Buoy Item_Buoy_Electrical_Supplies Item_Buoy_Rocket
+ItemLoot_CalibrationRoom_Reward_01 Item_CaretakerLastState Item_Cart Equipment_AntlersHat
+Equipment_Body_Light Equipment_XmasHat Equipment_XmasHat_Green Equipment_XmasHat_Lights
+Item_ExplosiveBarrel Item_FloorLight Item_KeeperLastState Item_WardenLastState
+ItemLoot_Calibration_Cube_A ItemLoot_CrateLarge_Heavy ItemLoot_Curtain ItemLoot_Metal_04
+ItemLoot_Metal_Stair_012 ItemLoot_Painting_A Prop_AdaptabilityModule_Scannable
+Prop_BarrelMetal_Rusty_B Prop_BulkPrototypeBlueprint Prop_Cold_Resistance_Scan
+Prop_Communication_Module_Scannable Prop_Continuity_Token_Scannable Prop_Creativity_Module_Scannable
+Prop_EdenModel Prop_Electric_Heater_ScanObject Prop_Empathy_Module_Scannable
+Prop_Frame_Stabilizer_Scan Prop_GyroBlueprintA Prop_GyroBlueprintB Prop_GyroBlueprintC
+Prop_Gyropad_BoatExtensionBP Prop_Gyropad_Dumpster_Blades_BP Prop_Gyropad_Dumpster_Body_BP
+Prop_Hammer Prop_JerryCan Prop_Leadership_Module_Scannable Prop_OilCan Prop_OldLamp
+Prop_PLasticDinnerTable Prop_PLasticWoodenBench Prop_PLasticWoodenChair Prop_PLasticWoodenTable
+Prop_PLasticWoodenTableSmall Prop_PhotodronePlus Prop_Player_Portal_ScanObject
+Prop_PortableContainerBlueprint Prop_RecallPrimer_Scan Prop_Servo_Coil_Lubricant_Scan
+Prop_Speed_Booster_Scan Prop_Teddy_ScanItem Prop_Wisdom_Module_Scannable Prop_WorkTable
+ItemLoot_Robot_Head_01 ItemLoot_Robot_Head_02 ItemLoot_SaveStation ItemLoot_SeaPole_A ItemLoot_Sled
+ItemLoot_SmallBuoy ItemLoot_Statue_Augustus_Small ItemLoot_Statue_Comedy_Small
+ItemLoot_Statue_Dancing_Small ItemLoot_Statue_Hope_Small ItemLoot_Statue_Moses_Small
+ItemLoot_Statue_Sebastiano_Small ItemLoot_Statue_Vulcan_Small ItemLoot_Tech_00 ItemLoot_Tech_01
+ItemLoot_Tech_02 ItemLoot_Tech_03 ItemLoot_Tech_07 ItemLoot_Tech_08 ItemLoot_Tech_09 ItemLoot_Tech_10
+ItemLoot_Tech_17 ItemLoot_Tech_18 ItemLoot_Tire_Small ItemLoot_Trash_BunkBed_Bunker_01
+ItemLoot_Trash_BunkBed_Bunker_02 ItemLoot_Trash_Cabinet ItemLoot_Trash_Depleted_Decoy
+ItemLoot_Trash_KitchenStove ItemLoot_Trash_KitchenTable ItemLoot_Trash_Metal_Bucket
+ItemLoot_TrashTrash12 ItemLoot_TrashTrash23 ItemLoot_TrashTrash25 ItemLoot_Trash_Washer
+ItemLoot_Wheelbarrow Building_Eden_Frame_Small Building_Eden_Tile_Extender_4x2
+Building_Eden_Tile_Floor_8x8_Beam Building_Eden_Tile_Floor_8x8_Beam_Farm
+Building_Eden_Tile_Floor_8x8_Beam_Pillar Building_Eden_Tile_Floor_8x8_Beam_Pillar_Farm
+Building_Eden_Tile_Floor_8x8_Corner Building_Eden_Tile_Floor_8x8_Corner_Farm
+Building_Eden_Tile_Stair_Extension Chromite_Nugget Cobalt_Nugget Copper_Nugget Gold_Nugget
+Graphite_Nugget Hematite_Nugget Iron_Nugget Quantum_Crystal_Nugget ReferenceCore_Nugget Rutile_Nugget
+Titanium_Nugget ItemLoot_Trash_Ore_Chromite ItemLoot_Trash_Ore_Cobalt ItemLoot_Trash_Ore_Copper
+ItemLoot_Trash_Ore_CopperLarge ItemLoot_Trash_Ore_Gold ItemLoot_Trash_Ore_Gold_Large
+ItemLoot_Trash_Ore_Graphite ItemLoot_Trash_Ore_Hematite ItemLoot_Trash_Ore_Iron
+ItemLoot_Trash_Ore_Iron_Large ItemLoot_Trash_Ore_MarkerStone_A ItemLoot_Trash_Ore_MarkerStone_B
+ItemLoot_Trash_Ore_Quantum_Crystal ItemLoot_Trash_Ore_Quantum_Crystal_Large ItemLoot_Trash_Ore_Rutile
+ItemLoot_Trash_Ore_Titanium ItemLoot_Trash_Ore_Titanium_Large ItemLoot_DisplayBrokenB
+ItemLoot_MechanicalLightBrokenA ItemLoot_MechanicalLightBrokenB Metal_Trash_00 Metal_Trash_01
+Metal_Trash_02 Metal_Trash_03 Metal_Trash_04 Metal_Trash_05 Metal_Trash_06 Metal_Trash_07
+Metal_Trash_08 Metal_Trash_09 Metal_Trash_10 Metal_Trash_11 Metal_Trash_12 Metal_Trash_13
+Metal_Trash_14 Metal_Trash_15 Metal_Trash_16 Metal_Trash_17 Metal_Trash_18 Metal_Trash_20
+Metal_Trash_21 Metal_Trash_22 Metal_Trash_23 ItemLoot_Robot_12 ItemLoot_Robot_20 ItemLoot_Robot_32
+ItemLoot_Robot_44 ItemLoot_Robot_45 ItemLoot_Robot_46 ItemLoot_Robot_47 ItemLoot_Robot_48
+ItemLoot_Robot_49 ItemLoot_Robot_50 ItemLoot_Robot_51 ItemLoot_Robot_52 ItemLoot_Robot_53
+ItemLoot_Robot_54 ItemLoot_Robot_55 ItemLoot_Robot_56 ItemLoot_Robot_57 ItemLoot_Robot_58
+ItemLoot_Robot_59 ItemLoot_Robot_60 ItemLoot_Robot_61 ItemLoot_Robot_62 ItemLoot_Robot_63
+ItemLoot_Robot_64 ItemLoot_Robot_New Rock_Single_Extra_Large Rock_Single_Extra_Large_Mossy
+Rock_Single_Extra_Large2 Rock_Single_Large Rock_Single_Medium Rock_Single_Medium2 Rock_Single_Small
+Rock_Single_Tiny ItemLoot_RollerbabyShell_Scanitem ItemLoot_SaveStation_Broken ItemLoot_Shark
+Item_Shipping_Container_A Item_Shipping_Container_A_Angle Item_Shipping_Container_A_Vert
+Item_Shipping_Container_B Item_Shipping_Container_B_Angle Item_Shipping_Container_B_Vert
+Item_Shipping_Container_C Item_Shipping_Container_C_Angle Item_Shipping_Container_C_Vert
+Item_Shipping_Container_D Item_Shipping_Container_D_Angle Item_Shipping_Container_D_Vert
+Item_SU_Module_BatteryLid Item_SU_Module_DieselLid Item_SU_Module_FreshWaterLid
+Item_SU_Module_OxygenLid Item_SU_Module_PetrolLid Trash_ElectronicParts Trash_GlassTrash
+Trash_SUModule_Diesel_Small Trash_SUModule_FreshWater_Small Trash_SUModule_Methane_Small
+Trash_SUModule_Oxygen_Small Trash_SUModule_Petrol_Small Trash_Tech_00 Trash_Tech_01 Trash_Tech_02
+Trash_Tech_05 Trash_Tech_06 Trash_Trash_00 Trash_Trash_02 Trash_Trash_03 Trash_Trash_04
+Trash_Trash_05 Trash_Trash_07 Trash_Trash_08 Trash_Trash_11 Trash_Trash_13 Trash_WrappedGeneralTrash
+Weapon_Attachment_Magazine_900_100 Weapon_Attachment_Magazine_900_20 Material_Cardboard
+Material_Graphene Material_Marble Material_Nanotubes Material_Polycarbonate Material_QuantumCrystal
+Material_RecoveredFerrofluid DronePhoto Leader_sound_maker2 Memory_Anna_Echo Memory_Aron
+Memory_Board_Game2 Memory_Calculator Memory_CareDirective Memory_CoordinatePainter Memory_Dolly
+Memory_Drawings_Newspapers Memory_Drawings_Photos Memory_Drawings_SPhotos Memory_Encyclopedia2
+Memory_Family_Photos Memory_LifeJacket Memory_LP_Record Memory_MagnetVHS2 Memory_Piano2
+Memory_PigHorn Memory_Plushy_Shark2 Memory_RecycleMe Memory_SheetMusic Memory_Shoes
+Memory_StarChildMemory Memory_Survival_photos Memory_Toy_3 Memory_Training_Cassete Memory_VHS_Tape
+Memory_Workshop_Manual2 Item_Anna_Reconstruction_Unit_Switch Item_BoatExtension_HeliPad CameraDrone
+Item_Eden_FarmingBed_Small Item_Farming_Bed Item_Farming_Bed_V2 Item_Module_Amphibious
+Item_Module_Array_1_DamagedPart Item_Module_Array_2_DamagedPart Item_Module_Array_3_DamagedPart
+Item_Module_Array_4_DamagedPart Item_Module_Barge Item_Module_Biological_Survey_Tower_DamagedPart
+Item_Module_BoatCO2Exhaust Item_Module_BoatSolarPanel Item_Module_Boiler Item_Module_Boiler_Large
+Item_Module_CareTaker Item_Module_Clonebay Item_Module_CO2Tank_Large Item_Module_CO2tank_Small
+Item_Module_Communications_Array_DamagedPart Item_Module_Compost_Mark2 Item_Module_ConveyorBelt
+Item_Module_Conveyor_Junction Item_Module_Cooler Item_Module_Dehumidifier Item_Module_DieselEngine
+Item_Module_DoorConsole Item_Module_Door_PowerBox_DamagePart Item_Module_Drone_Charger
+Item_Module_Dumpster Item_Module_EdenFrame Item_Module_ElectricEngine
+Item_Module_ElectricGenerator_MultiFuel Item_Module_ElectricGenerator_OxyFuel
+Item_Module_ExtraLargeDieselTank Item_Module_ExtraLargePetrolTank Item_Module_FillStation
+Item_Module_GridScan Item_Module_GroundRecycler Item_Module_GyroCopter Item_Module_Heal_Station
+Item_Module_Heater Item_Module_Heater_Electric Item_Module_Heater_Large Item_Module_Heater_Medium
+Item_Module_Heater_Small Item_Module_HydroTurbine Item_Module_Item_Filter Item_Module_Item_Request
+Item_Module_Item_Stock_Controller Item_Module_JetSki Item_Module_LargeBattery
+Item_Module_LargeMethaneTank Item_Module_LargeOilTank Item_Module_LargePetrol_Reserve
+Item_Module_LargeSaltWaterTank Item_Module_LazarusRack_Location_Only Item_Module_Lightning_Rod
+Item_Module_Lightswitch Item_Module_Lightswitch_Maze Item_Module_MethaneExtractor
+Item_Module_PECOTerminal Item_Module_PlayerPortal Item_Module_PlayerPortal_WorldOnly
+Item_Module_PortableBattery Item_Module_PortableCO2Tank Item_Module_PortableCompost
+Item_Module_PortableDieselTank Item_Module_PortableMethaneTank Item_Module_PortableO2tank
+Item_Module_PortableOilTank Item_Module_PortablePetrolTank Item_Module_PortableSaltWaterTank
+Item_Module_PortableWaterTank Item_Module_PortalBattery Item_Module_PortalBattery_Testing
+Item_Module_PortalConsole Item_Module_Radio_Control_DamagedPart Item_Module_Rocket
+Item_Module_RoomOutlet Item_Module_RoomOutlet_Starting_Hangar Item_Module_Security_Camera
+Item_Module_Steam_Turbine Item_Module_TowerLaserConsole Item_Module_Uplink Item_Module_Vacuum
+Item_Module_WaterPump Item_Module_WaterPump_Left Item_Module_Workbench NPC_RollerBoi_ProcWalk_Mini
+NPC_Teddy PhotodronePlus Prop_Boom_Box Item_RocketCapsule Item_SUModule_MethaneSmall Item_TeddyBeacon
+Item_Module_Enhancer_Entanglement_Lens Item_Module_Enhancer_Flash_Array
+Item_Module_Enhancer_Pulse_Timing_Regulator Item_Module_Sonar_Upgrade_V1 Item_Module_OilPump
+Item_Module_OilPump_Whale Item_Equipment_Abyss_Glow Equipment_Flashlight Item_PoleLight_4
+Module_Actuator_Electricity Module_Actuator_Signal Module_Data_Port Module_Depth_Sensor
+Module_Gate_Electricity Module_Gate_Fuel Module_Gate_Gas Module_Gate_Water Module_Heading_Sensor
+Module_Item_Stock_Sensor Module_Light_Sensor Module_Logic_Gate_Electricity Module_Proximity_Sensor
+Module_Signal_Chip_L Module_Signal_Chip_S Module_Signal_Color_Display Module_Signal_Display
+Module_Signal_Filter Module_Signal_NumberDisplay Module_Signal_Processor Module_Signal_Sequencer
+Module_Signal_Switch Module_Signal_Timer Module_Thermometer Module_Valve_Electricity
+Module_Valve_Fuel Module_Valve_Gas Module_Valve_Water Module_Wind_Sensor Item_Ladder
+Item_Module_Winch Material_Bio_Cold BioM Item_SaussureaLanicep Item_TreeFruit_Apple
+Item_TreeFruit_Pear Paint_Catalonia Paint_Circus Paint_ComicMonster Paint_Dragon Paint_Flames
+Paint_FutureNow Paint_Gaudi Paint_Italy Paint_Jungle Paint_Kids Paint_LifeGuard Paint_Octopus
+Paint_Pirate Paint_Psychodelia Paint_RustGraffiti Paint_Xmas Test_Paint_1 Test_Paint_2 Test_Paint_3
+Part_AI Part_ControlKnobsButtons Part_DurablePlasticCasing Grenade_Ignition_Electric
+Grenade_Ignition_O2 Grenade_Ignition_Petrol Part_ReactiveCore ItemLoot_RollerbabyShell
+Item_Adaptability_Module Item_Communication_Module Item_ContinuityToken Item_Creativity_Module
+Item_Empathy_Module Item_Leadership_Module Prop_Nixie_Tube_VarA Prop_Nixie_Tube_VarB
+Prop_Nixie_Tube_VarC Prop_Nixie_Tube_VarD Item_Wisdom_Module Seed_AleppoPine Seed_Apple
+Seed_Apple_Old Seed_Bamboo Seed_Birch Seed_CherryTree Seed_Corn Seed_Pine Seed_Potato Seed_RoseBush
+Seed_Truffle Seed_Wheat Seed_XmasPine AmmoBox_LuxCorePenetrators AmmoBox_ShardStorm
+ItemLoot_DisplayBrokenA ItemLoot_Eggsack Item_HolidayGift Item_HolidayGift_Found HumanSeed
+Prop_Aluminium_Plate Prop_Brass_Pipe Prop_Broken_Display Prop_Ceramic_Container Prop_Iron_Plate_Large
+Prop_LargeCrate Prop_Rocket_Nozzle Prop_SmallBox Prop_Tire_Large Prop_Tire_Small
+Prop_VentilationPlate_ExtraSmall Prop_VentilationPlate_Small SeamineCore ItemLoot_VitalStationA
+ItemLoot_VitalStationB Equipment_Melee_Fists Equipment_Melee_Pickaxe Weapon_ElectricRifle
+Weapon_Petrol_Grinder
+`.trim().split(/\s+/).map(id=>"DA_"+id);
+
+// Keep both routes under test. Save files and the tracking bridge can differ
+// in case, word boundaries, and how numbers are separated.
+function label(id){
+ return id.replace(/^DA_(?:(?:Material|Part|ItemLoot|Item|Consumable)_)?/,'')
+  .replace(/_/g,' ').replace(/([a-z0-9])([A-Z])/g,'$1 $2')
+  .replace(/([A-Z])([A-Z][a-z])/g,'$1 $2').trim();
+}
+test('Inventory variants remain distinguishable and the known world assets have artwork',()=>{
+ const ids=[...inventory,...additional,...catalog],crate=render('Unknown item');
+ assert.equal(new Set([...inventory,...additional]).size,437);
+ assert.equal(new Set(ids).size,1035);
+ assert.equal(new Set(inventory.map(render)).size,148);
+ for(const id of ids){
+  const icon=render(id);
+  assert.ok(icon!==crate,id);
+  assert.ok(render(label(id))===icon,id);
+  assert.match(icon,/^<svg class="itemIcon" [^>]*aria-hidden="true"[^>]*>[\s\S]+<\/svg>$/);
+  assert.doesNotMatch(icon,/<(?:image|use|script|foreignObject|style)\b|\b(?:id|href|on\w+)=|url\(|undefined|NaN|Infinity/i);
+ }
+});
+test('Utility cables, extenders, mounted runs and sockets use the same in-game color',()=>{
+ const palette={Electric:'#328aff',Fuel:'#ff851e',Water:'#f5f8fb',Gas:'#46db68',Data:'#ffda24'};
+ for(const [type,color] of Object.entries(palette)){
+  const id=type==='Electric'?'Electricity':type;
+  const label=type+(['Electric','Data'].includes(type)?' Cable':' Hose');
+  const names=['DA_Cable_'+id,type+' Cable','DA_Cable_Extender_'+id,type+' cable extender',
+   'DA_Mounted_Cable_'+type,'DA_Mounted_Cable_'+type+'_Thin','Mounted '+label,
+   'Thin Mounted '+label,'Thick Mounted '+label,type+' Wall Socket','DA_Module_WallSocket_'+type];
+  const variants=['','Thin','Thick'].map(size=>{
+   const raw='DA_Item_MountedCable_'+type+(size?'_'+size:'');
+   names.push(raw);
+   assert.equal(render(raw),render((size?size+' ':'')+'Mounted '+label),raw);
+   return render(raw);
+  });
+  assert.equal(new Set(variants).size,3,type+' should have three thicknesses');
+  if(type==='Electric') names.push('Module Wall Socket Electric','Wireless Electric Socket','Cable Electric');
+  for(const name of names){
+   const icon=render(name);
+   assert.ok(icon.includes('="'+color+'"'),name+' should use '+color);
+   for(const other of Object.values(palette)){
+    if(other!==color)assert.ok(!icon.includes('="'+other+'"'),name+' uses another utility color');
+   }
+  }
+ }
+});
+
+test('Inventory labels select the same drawing for each verified variant',()=>{
+ const aliases=[
+  ['DA_Seed_Coffee','Orchard Seed'],
+  ['DA_Cartridge_Last_Bastions','PECO - Rising Tide'],
+  ['DA_Cash_Fabric_Scraps','United States Survival Dollar'],
+  ['DA_Cash_Plastic_Scraps','Continental Reserve Note'],
+  ['DA_Item_SUModule_BatterySmall','Small Battery'],
+  ['DA_Item_SUModule_DieselSmall','Small Diesel Container'],
+  ['DA_Item_SUModule_PetrolSmall','Small Petrol Container'],
+  ['DA_Weapon_Attachment_Magazine_900_8','12 round pistol magazine'],
+  ['DA_Weapon_Attachment_Magazine_900_20','20 round pistol magazine'],
+  ['DA_Weapon_Attachment_Magazine_900_100','100 round pistol magazine'],
+  ['DA_Weapon_Attachment_Cassette_A','Pop Metal Vol.1'],
+  ['DA_Weapon_Attachment_Cassette_B',"Best 90' Holiday Songs Vol.21"],
+  ['DA_ItemLoot_Trash_Ore_CopperLarge','Copper Ore'],
+  ['DA_ItemLoot_Trash_Ore_Quantum_Crystal_Large','Quantum Crystal Ore'],
+ ];
+ for(const [id,title] of aliases){
+  assert.notEqual(render(id),render('Unknown'),id);
+  assert.equal(render(id),render(title),id);
+ }
+ assert.equal(new Set(aliases.map(([id])=>render(id))).size,aliases.length);
+ for(const n of [10,11,13]){
+  const furniture='DA_ItemLoot_TrashTrash'+n,refuse='DA_Trash_Trash_'+n;
+  assert.equal(render(furniture),render(label(furniture)));
+  assert.equal(render(refuse),render(label(refuse)));
+  assert.notEqual(render(furniture),render(refuse),'Furniture and debris '+n);
+ }
+});
+
+test('Container and material colors follow their item, independently of connection colors',()=>{
+ for(const [id,color] of Object.entries({
+  DA_Item_SUModule_BatterySmall:'#5189d9',DA_Item_SUModule_DieselSmall:'#f1b52c',
+  DA_Item_SUModule_PetrolSmall:'#f54c29',DA_Item_SUModule_OxygenSmall:'#d9dcda',
+  DA_Item_SUModule_FreshWaterSmall:'#8fbfe0',DA_Material_Fabric:'#ff7819',
+  DA_Material_Plastic:'#b4d939',DA_Material_PlasmaGel:'#45e2fa',DA_Material_Neutronium:'#e021b5'
+ })){
+  assert.ok(render(id).includes('fill="'+color+'"'),id);
+ }
+ assert.notEqual(render('Small Battery'),render('Consumable Battery'));
+ assert.notEqual(render('Battery Cell'),render('Small Battery'));
+ assert.notEqual(render('Copper Nugget'),render('Copper Ore'));
+ assert.notEqual(render('Copper Ore'),render('Copper'));
+});
+
+test('Names and variations select only prebuilt artwork',()=>{
+ assert.equal(render('  ALUMINUM  '),render('Aluminium'));
+ assert.equal(render('Food_Nutri-Core'),render('Nutri Core'));
+ assert.equal(render('DA_ItemLoot_Teddy_01'),render('Teddy 01'));
+ assert.notEqual(render('Paint Skull2'),render('Paint Skull'));
+ assert.notEqual(render('Battery Cell'),render('Battery'));
+ assert.notEqual(render('Memory Books New Title'),render('Unknown'));
+ for(const name of ['<img onerror="alert(1)">','__proto__','constructor',null,undefined,'']){
+  assert.equal(render(name),render('Unknown'));
+ }
+ assert.doesNotMatch(render('Paint <script>alert(1)</script>'),/script|alert/);
+});
+test('Both app hosts load the same artwork before inventory views',()=>{
+ const read=f=>fs.readFileSync(path.join(__dirname,f),'utf8');
+ const html=read('index.html');
+ const position=html.indexOf('src="item-icons.js"');
+ assert.ok(position>0);
+ for(const view of ['cargo','deck','field','onboard','app']){
+  assert.ok(html.indexOf('src="'+view+'.js"')>position,view);
+ }
+ for(const asset of ['item-icons.js','item-icons.css']){
+  for(const host of ['index.html','desktop/Watchkeeper.cs','desktop/build.ps1','package-source.ps1','server.cjs']){
+   assert.ok(read(host).includes(asset),host+' '+asset);
+  }
+ }
+});

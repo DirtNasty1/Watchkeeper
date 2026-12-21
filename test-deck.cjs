@@ -3,6 +3,7 @@
 const assert=require('node:assert/strict');
 const test=require('node:test');
 require('./dashboard.js');
+require('./item-icons.js');
 require('./deck.js');
 const {model,local,direction,render}=globalThis.Deck;
 const esc=value=>String(value).replaceAll('<','&lt;').replaceAll('>','&gt;');
@@ -37,6 +38,7 @@ test('Exact attachment beats a tilted save, excludes shore boxes and locates bot
  assert.equal(view.player,null);
  assert.equal(model(shore.id,saved.inventory,saved).target,undefined);
  const html=render(view,item,esc);
+ assert.match(html,/class="itemIcon"/);
  assert.match(html,/Lower box · 1.0 m below Parts &lt;A&gt;/);
  assert.match(html,/Copper &lt;ore&gt;.*× 4/);
  assert.doesNotMatch(html,/<A>|<ore>|NaN|undefined/);

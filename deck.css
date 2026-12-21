@@ -18,6 +18,7 @@
 .deckLabels{fill:#adcfdb;font:600 12px var(--mono);letter-spacing:1.8px}
 .deckDetails{min-width:0;display:flex;flex-direction:column;align-self:center;gap:10px}
 .deckMatch{gap:12px;padding-bottom:13px;border-bottom:1px solid var(--border);color:var(--white);font-size:17px;overflow-wrap:anywhere}
+.deckMatch strong{flex:1;min-width:0}
 .deckMatch small{font:12px var(--mono);color:var(--soft);margin-left:4px}
 .deckMatch b{color:var(--gold);font:600 15px var(--mono)}
 .deckBadge{font:12px var(--mono);color:#b5cbd6}

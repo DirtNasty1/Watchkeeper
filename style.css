@@ -80,6 +80,8 @@ dialog{background:#10222d;color:var(--white);width:min(486px,94%);border:1px sol
 #shipRows{max-height:clamp(122px,17vh,220px)}
 .stockLine,#rail .nearPanel button,.dashBox>div:first-child{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .stockLine{font-size:13px;padding:6px 0;color:#c8dce2}
+.stockLine>.itemIcon{width:24px;height:18px}
+.stockLine>span{flex:1;min-width:0;overflow-wrap:anywhere}
 .stockLine+.stockLine,.dashBox+.dashBox{border-top:1px solid var(--line)}
 .stockLine b{font:600 13px var(--mono);color:#92f0de}
 #rail .shipTabs{display:flex;gap:16px;border-bottom:1px solid var(--border);margin:3px 0 5px}

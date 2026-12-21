@@ -7,6 +7,42 @@
  const distance=(a,b)=>a&&b?100*Math.hypot(a.x-b.x,a.y-b.y):Infinity;
  const bearing=(a,b)=>angle(Math.atan2(b.x-a.x,a.y-b.y)*180/Math.PI);
  const yaw=p=>numeric(p?.yaw)?angle(p.yaw+90):null;
+ // Display only. Blend overlapping live deltas over two bridge ticks. The
+ // latest reading is the endpoint, so stopping never starts a prediction.
+ function markerMotion(metresPerUnit,redraw,rotate=false){
+  let last=null,stamp,source,received;
+  const steps=[];
+  return function frame(p,at,key,now,minimum=0){
+   if(!p||!numeric(at)){
+    steps.length=0;last=null;return p;
+   }
+   if(!last||source!==key||stamp!==at){
+    const dt=at-stamp,dx=p.x-last?.x,dy=p.y-last?.y;
+    const d=Math.hypot(dx,dy);
+    // Match the speed limit used by travel(). Never draw a path across a
+    // warp, a long gap, a mode switch or two different play sessions.
+    if(!last||source!==key||dt<=0||dt>400||now-received>450||d*metresPerUnit>dt*.12){
+     steps.length=0;
+    }else{
+     const turn=rotate&&numeric(p.yaw)&&numeric(last.yaw)?angle(p.yaw-last.yaw+180)-180:0;
+     if(rotate&&numeric(p.yaw)!==numeric(last.yaw))for(const step of steps)step.turn=0;
+     if(d>minimum||Math.abs(turn)>.001)steps.push({dx,dy,turn,start:now});
+    }
+    last={x:p.x,y:p.y,yaw:p.yaw};stamp=at;source=key;received=now;
+   }
+   if(!steps.length)return p;
+   const out={...p};
+   for(let i=steps.length-1;i>=0;--i){
+    const s=steps[i],f=Math.max(0,(now-s.start)/190);
+    if(f>=1){steps.splice(i,1);continue}
+    const remaining=1-f+Math.sin(2*Math.PI*f)/(2*Math.PI);
+    out.x-=s.dx*remaining;out.y-=s.dy*remaining;
+    if(s.turn)out.yaw-=s.turn*remaining;
+   }
+   if(steps.length)redraw();
+   return out;
+  };
+ }
  function travel(previous,now,dt){
   const d=distance(previous,now);
   if(!(dt>0&&dt<=6)||!numeric(d)||d>dt*120)return null;
@@ -122,5 +158,5 @@
   }
   return groups;
  }
- root.Helm={sample,route,eta,tanks,quests,discoveries,addPoint,summary,yaw,angle,distance};
+ root.Helm={sample,route,eta,tanks,quests,discoveries,addPoint,summary,yaw,angle,distance,markerMotion};
 })(typeof window==='object'?window:globalThis);

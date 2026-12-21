@@ -83,7 +83,7 @@ function checkStorageUI(){
     get lastChild(){return this.children.at(-1)}
     get offsetTop(){return this.parentElement.children.indexOf(this)*40}
     get offsetHeight(){return 40}
-    insertAdjacentHTML(){}
+    insertAdjacentHTML(_where,html){this.markup=(this.markup||'')+html}
     append(...nodes){for(const n of nodes){ if(n.tag==='fragment')this.append(...n.children);else{this.children.push(n);n.parentElement=this}}}
     replaceChildren(){this.children=[];}
     contains(n){return n===this||this.children.some(c=>c.contains(n))}
@@ -92,7 +92,8 @@ function checkStorageUI(){
     focus(){document.activeElement=this}
     scrollIntoView(){this.inView=true}
   }
-  const window={},document={createElement:t=>new Elem(t),createDocumentFragment:()=>new Elem('fragment'),activeElement:null};
+  require('./item-icons.js');
+  const window={ItemIcons:globalThis.ItemIcons},document={createElement:t=>new Elem(t),createDocumentFragment:()=>new Elem('fragment'),activeElement:null};
   const vm=require('node:vm'),source=require('node:fs').readFileSync(__dirname+'/cargo.js','utf8');
   vm.runInNewContext(source,{window,document});
   const el=new Elem('div','storage'),position={x:0,y:0},plate=count=>({id:'plate',name:'Plate',count}),motor=count=>({id:'motor',name:'Motor',count});
@@ -102,6 +103,7 @@ function checkStorageUI(){
     onLocate:(box,item)=>{located=box;locatedItem=item}});
   render(inventory);
   const $=s=>el.querySelector(s),detail=$('#cg-detail'),list=$('#cg-list'),query=$('#cargo-query'),count=$('#cg-count'),stamp=$('#cg-stamp');
+  assert.ok(list.children.every(row=>row.markup?.includes('class="itemIcon"')));
   assert.match($('#seg').textContent,/All boxes/);
   assert.match(stamp.textContent,/Live \+ saved/);
   list.children[1].onclick();

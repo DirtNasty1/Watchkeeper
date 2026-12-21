@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Watchkeeper · The Last Caretaker</title>
-<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#091820"><link rel="icon" href="mark.svg"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="cargo.css"><link rel="stylesheet" href="deck.css"><link rel="stylesheet" href="layout.css"><link rel="stylesheet" href="layout-panels.css"><link rel="stylesheet" href="updates.css"><link rel="stylesheet" href="feedback.css"></head>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#091820"><link rel="icon" href="mark.svg"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="item-icons.css"><link rel="stylesheet" href="cargo.css"><link rel="stylesheet" href="deck.css"><link rel="stylesheet" href="layout.css"><link rel="stylesheet" href="layout-panels.css"><link rel="stylesheet" href="updates.css"><link rel="stylesheet" href="feedback.css"><link rel="stylesheet" href="dark-helm.css"><link rel="stylesheet" href="instruments.css"><link rel="stylesheet" href="field.css"><link rel="stylesheet" href="onboard.css"></head>
 <body>
 <header>
  <div class="brand"><img src="mark.svg" width="43" height="43" alt=""><div>WATCHKEEPER<small>THE LAST CARETAKER</small></div></div>
@@ -9,6 +9,7 @@
   <button id="singleMonitor" data-action="singleMonitor" title="Single monitor" aria-label="Single monitor" aria-haspopup="dialog" hidden><i data-i="monitor"></i><span id="monitorLabel">Single monitor</span></button>
   <button id="launchGame" class="primary" data-action="launchGame" title="Open The Last Caretaker in Steam" hidden><i data-i="play"></i><span id="launchLabel" aria-live="polite">Launch Game</span></button>
   <button id="sync" data-action="sync"><span class="lamp"></span><span id="source">Connecting</span><i data-i="down"></i></button>
+  <button id="themes" class="icon" data-action="themes" title="Dashboard theme" aria-label="Dashboard theme" aria-haspopup="dialog"><i data-i="themes"></i></button>
   <button class="icon" data-action="full" title="Toggle full screen" aria-label="Toggle full screen"><i data-i="full"></i></button>
  </div>
 </header>
@@ -36,6 +37,12 @@
 <section class="page" id="quests" hidden></section><section class="page" id="book" hidden></section>
 <section class="page" id="storage" hidden></section>
 <footer><div id="status"></div><div id="legend"></div><button id="checkUpdates" data-action="updates"><i data-i="refresh"></i>Check for updates</button><button id="feedback" data-action="feedback" aria-haspopup="dialog" title="Report a bug or suggest a feature"><i data-i="feedback"></i>Feedback</button><button data-action="help"><i data-i="help"></i> Controls</button></footer>
+<div id="layoutGuide" hidden>
+ <span><i data-i="grip"></i>Drag to move</span>
+ <span><i data-i="resize"></i>Drag a corner to resize</span>
+ <span id="editMessage" role="status"></span>
+ <button data-layout="snap" role="switch" aria-checked="true" title="Align to the grid or use fine placement"><i data-i="layout"></i> Snap to grid <span></span></button>
+</div>
 <dialog id="layoutPicker" aria-labelledby="layoutTitle">
  <div class="between"><h2 id="layoutTitle">Choose panels</h2><button class="icon" data-layout="done" aria-label="Close panel list"><i data-i="close"></i></button></div>
  <p class="gap0">Choose what to show alongside the map. New panels go in the first open space.</p>
@@ -50,4 +57,4 @@
  </div>
 </dialog>
 <dialog id="dialog" aria-labelledby="dialogTitle"><div id="dialogin"></div></dialog><div id="toast" role="status" hidden></div>
-<script src="ports.js"></script><script src="chart.js"></script><script src="helm.js"></script><script src="dashboard.js"></script><script src="cargo.js"></script><script src="deck.js"></script><script src="layout-grid.js"></script><script src="layout.js"></script><script src="release.js"></script><script src="updates.js"></script><script src="feedback-model.js"></script><script src="report-model.js"></script><script src="feedback.js"></script><script src="hotkey.js"></script><script src="app.js"></script></body></html>
+<script src="ports.js"></script><script src="chart-skin.js"></script><script src="chart.js"></script><script src="helm.js"></script><script src="dashboard.js"></script><script src="item-icons.js"></script><script src="cargo.js"></script><script src="deck.js"></script><script src="layout-grid.js"></script><script src="layout.js"></script><script src="release.js"></script><script src="updates.js"></script><script src="feedback-model.js"></script><script src="report-model.js"></script><script src="feedback.js"></script><script src="hotkey.js"></script><script src="instruments.js"></script><script src="field.js"></script><script src="onboard.js"></script><script src="app.js"></script></body></html>

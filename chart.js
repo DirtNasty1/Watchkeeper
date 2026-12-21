@@ -1,6 +1,8 @@
 // Local chart projection. All positions use the game's 100 m grid.
 function makeChart(actions){
  const canvas=document.getElementById('map'),ctx=canvas.getContext('2d'),tip=document.getElementById('tip');
+ const drawOcean=makeOceanSkin();
+ let skin;
  let W=0,H=0,zoom=9,cx=70,cy=0,following=false,drag,hover=null,model={},hits=[],terrain=null,schedule=0;
  // Y increases southward. Positive UE yaw turns clockwise from east.
  const rad=Math.PI/180, tau=Math.PI*2;
@@ -13,6 +15,7 @@ function makeChart(actions){
  function world(x,y){const d=shift(x-W/2,y-H/2);return {x:cx+d.x,y:cy+d.y}}
  const clamp=z=>Math.max(1,Math.min(1450,z));
  const draw=()=>{if(!schedule)schedule=requestAnimationFrame(paint)};
+ const moveCursor=Helm.markerMotion(100,draw),moveBoat=Helm.markerMotion(100,draw);
  // Spread each new angle over two sample intervals. The overlapping cosine
  // velocity curves sum to constant speed during a steady turn. Start clocks
  // on the first painted frame, so idle time never counts as time turning.
@@ -38,15 +41,23 @@ function makeChart(actions){
    return value;
   }
  }
- const cursorAngle=rotation(),mapAngle=rotation(),vesselAngle=rotation();
+ const cursorAngle=rotation(),mapRotation=rotation(),vesselAngle=rotation();
+ // Bearing of the TOP of the painted chart. External instruments subtract
+ // this angle from a true bearing even while the view is easing or panning.
+ const mapAngle=()=>((turn/rad)%360+360)%360;
+ let lastAngle=null;
  function orientation(now){
   const target=bearing(nav());
   heading=cursorAngle(target,now);
   boatHeading=vesselAngle(model.driving?null:bearing(model.boat),now);
   const up=model.options.headingUp&&target!==null;
-  turn=mapAngle(up?target:0,now);
+  turn=mapRotation(up?target:0,now);
   cos=Math.cos(turn);sin=Math.sin(turn);
   reset=false;
+  if(lastAngle!==turn){
+   lastAngle=turn;
+   actions.orient?.(mapAngle());
+  }
   // Keep the relative route arrow in step with the rendered cursor.
   if(actions.steer)actions.steer(heading===null||target===null?0:delta(heading,target)/rad);
  }
@@ -66,7 +77,7 @@ function makeChart(actions){
  }
  function txt(str,x,y,size,color,align='center',halo=false,font='Consolas,monospace'){
   ctx.font=size+'px '+font;ctx.textAlign=align;ctx.textBaseline='middle';
-  if(halo){ctx.lineJoin='round';ctx.strokeStyle='#081c25';ctx.lineWidth=4;ctx.strokeText(str,x,y)}
+  if(halo){ctx.lineJoin='round';ctx.strokeStyle=skin.classic?'#081c25':'#02131eee';ctx.lineWidth=4;ctx.strokeText(str,x,y)}
   ctx.fillStyle=color;ctx.fillText(str,x,y)
  }
  // Soften the game's explored-cell mask. Isolines follow the saved reveal values, not seabed depth.
@@ -116,23 +127,77 @@ function makeChart(actions){
   Node:'M-4 0H4M0 -4V4',Gyro:'M-4-4V4M4-4V4M-4 0H4',Settlement:'M-6 0L0-5 6 0M-4 0V5H4V0'
  };
  const paths=Object.fromEntries(Object.entries(symbols).map(([k,v])=>[k,new Path2D(v)]));
- const northTip=new Path2D('M0-17L5 3 0 0 -5 3Z'),southTip=new Path2D('M0 15L-5 3 0 1 5 3Z');
+ const northTip=new Path2D('M0-22L6 0H-6Z'),southTip=new Path2D('M0 22L-6 0H6Z');
+ const oldNorth=new Path2D('M0-17L5 3 0 0 -5 3Z'),oldSouth=new Path2D('M0 15L-5 3 0 1 5 3Z');
  const checkMark=new Path2D('M-5 0L-1 4 5-4'),moored=new Path2D('M-6 1L0-1 6 1 4 5H-4ZM-3 0V-4H3V0M0-4V-6');
  const arrow=new Path2D('M0 -17L12 12 0 7 -12 12Z');
- const hull=new Path2D('M0 -20L10 -6 8 14 -8 14 -10 -6Z');
- const cabin=new Path2D('M-5 -4L0 -7 5 -4 5 3 -5 3ZM-5 6H5V9H-5Z');
+ const hull=new Path2D('M0 -20L10 -6V13Q10 17 7 17H-7Q-10 17-10 13V-6Z');
+ const cabin=new Path2D('M-6 -4Q0 -13 6 -4V4H-6ZM-6 7H6V13H-6Z');
+ const oldHull=new Path2D('M0 -20L10 -6 8 14 -8 14 -10 -6Z');
+ const oldCabin=new Path2D('M-5 -4L0 -7 5 -4 5 3 -5 3ZM-5 6H5V9H-5Z');
+ const wake=new Path2D('M-7 13Q-12 30 -13 62L-4 16ZM7 13Q12 30 13 62L4 16ZM-3 16L-4 54H4L3 16Z');
  // Fixed screen-space dimensions, like the boat. Leave the body symmetric
  // until a heading is available so a missing reading never points north.
  const runnerBody=new Path2D('M-6 -13H6V13H-6Z'+
   [-13,-6,1,8].map(y=>'M-11 '+y+'h3.5v5h-3.5ZM7.5 '+y+'h3.5v5h-3.5Z').join(''));
  const runnerCab=new Path2D('M-4 -10H4L5 -6H-5ZM-4 -1H4V10H-4Z');
  const runnerFront=new Path2D('M0 -21L7 -15H-7Z');
+ const crosshairs=new Path2D('M0-31V-21M0 31V21M-31 0H-21M31 0H21');
+ function reticle(x,y,r){
+  ctx.save();ctx.translate(x,y);ctx.scale(r/18,r/18);
+  const glow=ctx.createRadialGradient(0,0,10,0,0,43);
+  glow.addColorStop(0,'#ffae0870');glow.addColorStop(.52,'#ff970024');glow.addColorStop(1,'#ff970000');
+  dot(0,0,43,null,glow);dot(0,0,23,'#ffb235c0');
+  ctx.strokeStyle=skin.guide;ctx.lineWidth=1.6;ctx.stroke(crosshairs);
+  ctx.restore();
+ }
+ const chevron=new Path2D('M-6 7L0 1L6 7');
+ // This short ray only indicates direction. Its length is limited by the
+ // viewport, controls and markers, and never represents a predicted distance.
+ function headingRay([x,y],end,obstacles){
+  if(heading===null||x<0||y<0||x>W||y>H)return;
+  const angle=heading-turn,dx=Math.sin(angle),dy=-Math.cos(angle);
+  // Let the orange route show through when the two lines coincide.
+  if(end&&Math.abs(delta(angle,Math.atan2(end[0]-x,y-end[1])))<3*rad)return;
+  const edge=(p,d,size)=>Math.abs(d)<1e-8?Infinity:((d>0?size-12:12)-p)/d;
+  let length=Math.min(350,Math.max(W*.21,Math.min(W,H)*.29),edge(x,dx,W),edge(y,dy,H));
+  // Ray/rectangle intersection. Inflate each obstacle for arrowhead clearance.
+  for(const [l,t,r,b] of obstacles){
+   let near=0,far=length;
+   if(Math.abs(dx)<1e-8){
+    if(x<l-10||x>r+10)continue;
+   }else{
+    const a=(l-10-x)/dx,z=(r+10-x)/dx;
+    near=Math.max(near,Math.min(a,z));far=Math.min(far,Math.max(a,z));
+   }
+   if(Math.abs(dy)<1e-8){
+    if(y<t-10||y>b+10)continue;
+   }else{
+    const a=(t-10-y)/dy,z=(b+10-y)/dy;
+    near=Math.max(near,Math.min(a,z));far=Math.min(far,Math.max(a,z));
+   }
+   if(near<=far)length=near;
+  }
+  if(length<54)return;
+  ctx.save();ctx.translate(x,y);ctx.rotate(angle);
+  line(0,-18,0,9-length,'#061d29a8',4);
+  line(0,-18,0,9-length,skin.projection,1.5);
+  ctx.translate(0,-length);ctx.lineJoin='round';ctx.lineWidth=2;ctx.stroke(chevron);ctx.restore();
+  return [x+length*dx,y+length*dy];
+ }
  function bearingCompass(x,y){
   ctx.save();ctx.translate(x,y);ctx.rotate(-turn);
-  dot(0,0,21,'#557783','#081d28e8');
-  line(-24,0,24,0,'#416573');line(0,-23,0,24,'#416573');
-  ctx.fillStyle='#bceae6';ctx.fill(northTip);ctx.fillStyle='#4a7983';ctx.fill(southTip);ctx.restore();
-  txt('N',x-31*sin,y-31*cos,11,'#d3fffa','center',true);
+  if(skin.classic){
+   dot(0,0,21,'#557783','#081d28e8');
+   line(-24,0,24,0,'#416573');line(0,-23,0,24,'#416573');
+   ctx.fillStyle='#bceae6';ctx.fill(oldNorth);ctx.fillStyle='#4a7983';ctx.fill(oldSouth);ctx.restore();
+   txt('N',x-31*sin,y-31*cos,11,'#d3fffa','center',true);return;
+  }
+  dot(0,0,21,'#82ced5','#061c26c0');
+  line(-25,0,25,0,'#6099a8');line(0,-25,0,25,'#6099a8');
+  ctx.fillStyle='#85fffb';ctx.fill(northTip);ctx.fillStyle='#247383';ctx.fill(southTip);ctx.restore();
+  for(const [label,dx,dy] of [['N',-sin,-cos],['S',sin,cos],['E',cos,-sin],['W',-cos,sin]])
+   txt(label,x+31*dx,y+31*dy,12,'#ddf9ff','center',true);
  }
  const fmt=n=>String(+n.toFixed(2));
  let track;
@@ -159,8 +224,8 @@ function makeChart(actions){
   ctx.beginPath();
   for(let i=x0;i<=x1;i++){const x=(i*step-cx)*zoom;ctx.moveTo(x,-ry);ctx.lineTo(x,ry)}
   for(let j=y0;j<=y1;j++){const y=(j*step-cy)*zoom;ctx.moveTo(-rx,y);ctx.lineTo(rx,y)}
-  ctx.strokeStyle='#609eab42';ctx.lineWidth=1;ctx.stroke();
-  ctx.fillStyle='#8ecedd38';ctx.beginPath();
+  ctx.strokeStyle=skin.grid;ctx.lineWidth=1;ctx.stroke();
+  ctx.fillStyle=skin.dots;ctx.beginPath();
   for(let i=x0;i<x1;i++)for(let j=y0;j<y1;j++){
    const x=(i*step-cx)*zoom,y=(j*step-cy)*zoom;
    const dx=x*cos+y*sin,dy=y*cos-x*sin;
@@ -173,10 +238,10 @@ function makeChart(actions){
    const name=(model.options.headingUp?n+' ':'')+fmt(v);
    if(Math.abs(x)>=Math.abs(y)){
     const px=W/2+((v-(n==='X'?cx:cy))*zoom+y*(H/2-10))/x;
-    if(px>40&&px<W-26)txt(name,px,10,10,'#83a4b2');
+    if(px>40&&px<W-26)txt(name,px,10,skin.classic?10:11,skin.coordinate,'center',!skin.classic);
    }else{
     const py=H/2+((v-(n==='X'?cx:cy))*zoom+x*(W/2-6))/y;
-    if(py>22&&py<H-19)txt(name,6,py,10,'#83a4b2','left');
+    if(py>22&&py<H-19)txt(name,6,py,skin.classic?10:11,skin.coordinate,'left',!skin.classic);
    }
   }
   for(let i=x0;i<=x1;i++)label('X',i*step,cos,-sin);
@@ -185,11 +250,17 @@ function makeChart(actions){
  function paint(now){
   schedule=0;if(!W||!H||!model.ports)return;
   orientation(now);
-  const {boat,target,ports,selected,active,trail,marks,hide,options,driving,runner}=model;
-  const player=nav();
+  const {target,ports,selected,active,trail,marks,hide,options,driving,runner}=model;
+  const at=model.fast?model.sampleAt:null;
+  const key=(runner?'runner':driving?'boat':'player')+'/'+model.session;
+  // Use one position for the camera, cursor, route and hit regions. Keep
+  // the raw telemetry for click actions, distance calculations and history.
+  const player=moveCursor(nav(),at,key,now,.05/zoom);
+  const boat=moveBoat(driving?null:model.boat,at,model.session,now,.05/zoom);
+  if(following&&player&&!drag){cx=player.x;cy=player.y}
   const north=cy<-500;
-  const bg=ctx.createRadialGradient(W*.54,H*.48,10,W*.54,H*.48,Math.max(W,H)*.75);
-  bg.addColorStop(0,north?'#183341':'#102f3b');bg.addColorStop(1,'#05141e');ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+  skin=drawOcean(ctx,W,H,north,model.theme);
+  const classic=skin.classic;
   if(options.reveal){
    if(!terrain||terrain.north!==north||terrain.cells!==model.cells)terrain={north,cells:model.cells,data:reveal(model.cells,north)};
    const mask=terrain.data;
@@ -215,9 +286,17 @@ function makeChart(actions){
    ctx.save();ctx.translate(W/2,H/2);ctx.rotate(-turn);ctx.scale(zoom,zoom);ctx.translate(-cx,-cy);
    ctx.strokeStyle='#6ddfcea0';ctx.lineWidth=2/zoom;ctx.lineJoin='round';ctx.stroke(trailPath(trail));ctx.restore();
   }
-  if(target&&pp&&(target.y<-500)===north){
-   const end=project(target.x,target.y);
-   ctx.setLineDash([8,6]);line(...pp,...end,'#ffc075',2);ctx.setLineDash([]);
+  const boatPt=boat&&(boat.y<-500)===north?project(boat.x,boat.y):null;
+  const separate=!driving&&boatPt&&(!pp||Math.hypot(boatPt[0]-pp[0],boatPt[1]-pp[1])>34);
+  // A temporary way home never replaces the player's chosen destination.
+  const returning=!!(model.explore&&!target&&separate&&pp);
+  const end=returning?boatPt:target&&pp&&(target.y<-500)===north?project(target.x,target.y):null;
+  if(end){
+   const thick=classic?2:W>880?4:3;
+   ctx.setLineDash(classic?[8,6]:[thick*3,thick*2]);
+   if(!classic)line(...pp,...end,'#082231b3',thick+2);
+   line(...pp,...end,skin.guide,thick);
+   ctx.setLineDash([]);
   }
   const occupied=[],labels=[],items=[];hits=[];
   const box=(x,y,w,h)=>[x-w/2,y-h/2,x+w/2,y+h/2];
@@ -227,22 +306,29 @@ function makeChart(actions){
    occupied.push(b);return true;
   }
   const area=canvas.getBoundingClientRect(),bounds={};
-  for(const s of ['.tools','#sea','#readout','.controls','#scale']){
+  for(const s of ['.tools','#sea','#readout','.controls','#scale','#steer']){
    const b=document.querySelector(s).getBoundingClientRect();
    const rect=[b.left-area.left-4,b.top-area.top-4,b.right-area.left+4,b.bottom-area.top+4];
    occupied.push(rect);bounds[s]=rect;
   }
-  const compass=options.headingUp||W>=540&&H>=460;
+  const compass=options.headingUp||(classic?W>=540&&H>=460:W>=370&&H>=320);
   if(compass){
    const y=bounds['#sea'][3]+42;
    const pt=y+38<bounds['.controls'][1]?[W-46,y]:[48,bounds['.tools'][3]+44];
    reserve(...pt,74,74,true);
    bearingCompass(...pt);
   }
+  const projectHeading=!classic&&pp&&heading!==null&&(driving||runner||model.explore);
+  const obstacles=projectHeading?occupied.slice():null;
   if(pp){reserve(...pp,40,42,true);reserve(pp[0],pp[1]-30,41,16,true)}
-  const boatPt=boat&&(boat.y<-500)===north?project(boat.x,boat.y):null;
-  const separate=!driving&&boatPt&&(!pp||Math.hypot(boatPt[0]-pp[0],boatPt[1]-pp[1])>34);
-  if(separate)reserve(...boatPt,23,23,true);
+  if(separate){
+   const w=returning&&!classic?52:35;
+   reserve(...boatPt,w,w,true);
+   obstacles?.push(box(...boatPt,w,w));
+  }
+  const shipOffset=classic?30:39;
+  if(returning&&reserve(boatPt[0],boatPt[1]+shipOffset,42,18))
+   txt('Ship',boatPt[0],boatPt[1]+shipOffset,14,'#f6fdff','center',true,'"Segoe UI",sans-serif');
   ports.forEach((p,i)=>{
    if((p.y<-500)!==north)return;
    let [x,y]=project(p.x,p.y);
@@ -259,7 +345,7 @@ function makeChart(actions){
   for(const v of items){
    let {p,x,y,quest,focus,large}=v;
    const big=(large&&zoom>=4.2)||focus||quest||hover===p.name||zoom>21;
-   const r=big?(focus?14:11):zoom>5?4:3;
+   const r=big?(classic?(focus?14:11):(focus?18:12)):zoom>5?4:3;
    let shifted=false;
    if(pp&&Math.hypot(pp[0]-x,pp[1]-y)<r+16){
     const angle=Math.atan2(y-pp[1],x-pp[0])||0;
@@ -271,17 +357,24 @@ function makeChart(actions){
     if((focus||quest||zoom>12)){x=near.x+near.r+r+4;shifted=true}else continue;
    }
    if(shifted)line(v.x,v.y,x,y,'#9ac3ca99');
-   const color=focus||quest?'#ffc273':marks[p.name]?.cleared?'#7ca69e':p.color;
+   const color=focus||quest?skin.accent:marks[p.name]?.cleared?'#7ca69e':p.color;
    const discovered=!!(p.discovered||marks[p.name]?.visited)&&!marks[p.name]?.cleared;
    const o={x,y,r,p,big,color,quest,focus,discovered};
-   shown.push(o);reserve(x,y,r*2+3,r*2+3,true);
+   const diameter=focus&&!classic?60:r*2+3;
+   shown.push(o);reserve(x,y,diameter,diameter,true);
+   obstacles?.push(box(x,y,diameter,diameter));
    if(((options.labels&&(big||zoom>14))||focus||quest)&&x>=8&&x<=W-8&&y>=8&&y<=H-8)labels.push(o);
   }
+  const tipPoint=projectHeading&&headingRay(pp,end,obstacles);
+  if(tipPoint)reserve(...tipPoint,20,20,true);
   for(const {x,y,p,r,color,big,focus,quest,discovered} of shown.slice().reverse()){
-   if(focus||quest||hover===p.name)dot(x,y,r+5,color+'8a',color+'14');
+   if(focus&&!classic&&p.name===target?.name)reticle(x,y,r);
+   else if(focus||quest||hover===p.name)dot(x,y,r+5,color+(classic?'8a':'99'),color+(classic?'14':'22'));
    if(big){
-    dot(x,y,r,color,focus||quest?'#382d21':'#0c202b',1.55);
-    ctx.save();ctx.translate(x,y);ctx.strokeStyle=color;ctx.lineJoin='round';ctx.lineCap='round';ctx.lineWidth=1.45;
+    const highlighted=focus&&!classic;
+    dot(x,y,r,highlighted?'#ffd88a':color,highlighted?'#ff9e11':focus||quest?'#382d21':'#0c202b',1.55);
+    ctx.save();ctx.translate(x,y);if(highlighted)ctx.scale(1.5,1.5);
+    ctx.strokeStyle=highlighted?'#071b25':color;ctx.lineJoin='round';ctx.lineCap='round';ctx.lineWidth=1.45;
     ctx.stroke(marks[p.name]?.cleared?checkMark:paths[p.cat]||paths.Facility);ctx.restore();
     if(discovered){
      ctx.save();ctx.translate(x+r*.77,y-r*.77);
@@ -292,30 +385,63 @@ function makeChart(actions){
    hits.push({x,y,r:r+5,p})
   }
   for(const {x,y,p,r,color,quest,focus} of labels){
-   const name=p.name.replace('Navigation Beacon','Beacon').replace('Refuel Outpost','Refuel').replace('The Last Listener Station','Last Listener').replace('Central Warehouse Alpha','Warehouse Alpha').replace('Sanctuary Dock','Dock');
-   const size=focus||quest?13:12,ff='"Segoe UI",Arial,sans-serif';
-   ctx.font=size+'px '+ff;const w=ctx.measureText(name).width+10;
-   for(const [a,b] of [[x,y+r+13],[x,y-r-13],[x+r+6+w/2,y],[x-r-6-w/2,y]]){
-    if(!reserve(a,b,w,18))continue;
-    txt(name,a,b,size,focus||quest?color:'#c7dce2','center',true,ff);
-    hits.push({x:a,y:b,w,h:17,p});break;
+   const badge=focus&&!classic;
+   const name=badge?p.name:p.name.replace('Navigation Beacon','Beacon').replace('Refuel Outpost','Refuel').replace('The Last Listener Station','Last Listener').replace('Central Warehouse Alpha','Warehouse Alpha').replace('Sanctuary Dock','Dock');
+   const size=classic?(focus||quest?13:12):(W>800?14:13)+(focus?2:0),ff='"Segoe UI",Arial,sans-serif';
+   ctx.font=size+'px '+ff;const w=ctx.measureText(name).width+(badge?35:10),h=badge?28:classic?18:20;
+   const radius=badge?32:r,offset=radius+h/2+5;
+   const placements=[[x,y+offset],[x,y-offset],[x+radius+6+w/2,y],[x-radius-6-w/2,y]];
+   if((end||tipPoint)&&!classic){
+    // Prefer a label on the clear side of the course line. A rectangle's
+    // projected half-width along its normal is (w*abs(dy)+h*abs(dx))/2.
+    const crosses=([a,b],to)=>{
+     if(!to)return false;
+     const dx=to[0]-pp[0],dy=to[1]-pp[1],limit=(w*Math.abs(dy)+h*Math.abs(dx))/2;
+     return Math.abs(2*a-pp[0]-to[0])<w+Math.abs(dx)
+      &&Math.abs(2*b-pp[1]-to[1])<h+Math.abs(dy)&&Math.abs((a-pp[0])*dy-(b-pp[1])*dx)<limit;
+    };
+    const cost=pos=>2*crosses(pos,end)+crosses(pos,tipPoint);
+    placements.sort((a,b)=>cost(a)-cost(b));
+   }
+   for(const [a,b] of placements){
+    if(!reserve(a,b,w,h))continue;
+    if(badge){
+     ctx.beginPath();ctx.moveTo(a-w/2,b);ctx.lineTo(a-w/2+9,b-h/2);ctx.lineTo(a+w/2-9,b-h/2);
+     ctx.lineTo(a+w/2,b);ctx.lineTo(a+w/2-9,b+h/2);ctx.lineTo(a-w/2+9,b+h/2);ctx.lineTo(a-w/2,b);
+     ctx.fillStyle='#071824f5';ctx.fill();ctx.strokeStyle=p.name===target?.name?skin.guide:'#b5d4db';ctx.lineWidth=1.4;ctx.stroke();
+    }
+    txt(name,a,b,size,!badge&&(quest||focus)?color:skin.text,'center',!badge,ff);
+    hits.push({x:a,y:b,w,h,p});break;
    }
   }
   if(separate){
-   ctx.save();ctx.translate(...boatPt);dot(0,0,12,'#d5f1fa','#153643',1.7);ctx.strokeStyle='#ecfcff';ctx.stroke(moored);
-   if(boatHeading!==null){
+   if(returning&&!classic)reticle(...boatPt,16);
+   ctx.save();ctx.translate(...boatPt);
+   dot(0,0,returning?16:12,returning?skin.guide:'#d5f1fa','#153643',1.7);ctx.strokeStyle='#ecfcff';
+   if(classic||boatHeading===null)ctx.stroke(moored);
+   if(boatHeading!==null&&classic){
     ctx.rotate(boatHeading-turn);ctx.fillStyle='#e1f7ff';
     ctx.beginPath();ctx.moveTo(0,-20);ctx.lineTo(4,-13);ctx.lineTo(-4,-13);ctx.fill();
+   }else if(boatHeading!==null){
+    const scale=returning?0.65:0.5;
+    ctx.rotate(boatHeading-turn);ctx.scale(scale,scale);
+    ctx.fillStyle='#e1f7ff';ctx.fill(hull);ctx.fillStyle='#103b48';ctx.fill(cabin);
    }
    ctx.restore();
-   hits.push({x:boatPt[0],y:boatPt[1],r:14,p:{...boat,name:'Your boat',cat:'Boat'}})
+   hits.push({x:boatPt[0],y:boatPt[1],r:14,p:{...model.boat,name:'Your boat',cat:'Boat'}})
   }
   if(pp){
    const [x,y]=pp;ctx.save();ctx.translate(x,y);
-   const grad=ctx.createRadialGradient(0,0,4,0,0,65);grad.addColorStop(0,'#47f1db55');grad.addColorStop(1,'#47f1db00');
-   dot(0,0,65,null,grad);dot(0,0,43,'#78ffdc38');dot(0,0,24,'#78ffdc80','#50ebce16',1.4);
+   if(classic){
+    const grad=ctx.createRadialGradient(0,0,4,0,0,65);grad.addColorStop(0,'#47f1db55');grad.addColorStop(1,'#47f1db00');
+    dot(0,0,65,null,grad);dot(0,0,43,'#78ffdc38');dot(0,0,24,'#78ffdc80','#50ebce16',1.4);
+   }else{
+    const outer=W>760?94:67;
+    const grad=ctx.createRadialGradient(0,0,4,0,0,outer);grad.addColorStop(0,'#00e6b854');grad.addColorStop(1,'#00cfb000');
+    dot(0,0,outer,'#42fce540',grad);dot(0,0,outer*.76,'#40f6d84d');dot(0,0,outer*.53,'#55ffcd58');dot(0,0,26,'#78ffdc48','#50ebce10');
+   }
    if(heading!==null)ctx.rotate(heading-turn);
-   ctx.fillStyle='#68ffe0';ctx.strokeStyle='#102a2e';ctx.lineWidth=2;
+   ctx.fillStyle=skin.cursor;ctx.strokeStyle=skin.stroke;ctx.lineWidth=classic?2:3.5;
    if(runner){
     ctx.stroke(runnerBody);ctx.fill(runnerBody);
     if(heading!==null){
@@ -323,11 +449,17 @@ function makeChart(actions){
      ctx.fillStyle='#ddfff7';ctx.stroke(runnerFront);ctx.fill(runnerFront);
     }
    }else if(heading===null)dot(0,0,9,'#042929','#60fbe3',2);
-   else if(driving){
-    ctx.stroke(hull);ctx.fill(hull);ctx.fillStyle='#115052';ctx.fill(cabin);
+   else if(driving&&classic){
+    ctx.stroke(oldHull);ctx.fill(oldHull);ctx.fillStyle='#115052';ctx.fill(oldCabin);
+   }else if(driving){
+    if(model.speed>.3){
+     ctx.save();ctx.scale(1,Math.min(1.5,.5+model.speed/7));
+     ctx.fillStyle='#5cffe54a';ctx.fill(wake);ctx.restore();
+    }
+    ctx.stroke(hull);ctx.fill(hull);ctx.fillStyle='#06303c';ctx.fill(cabin);
    }else{ctx.stroke(arrow);ctx.fill(arrow)}
    ctx.restore();txt(runner?'8×8':driving?'BOAT':'YOU',x,y-34,11,'#88fbe1','center',true);
-   hits.push({x,y,r:20,p:{...player,name:runner?'Surface Runner (8×8)':driving?'Your boat':'Your location',
+   hits.push({x,y,r:20,p:{...nav(),name:runner?'Surface Runner (8×8)':driving?'Your boat':'Your location',
     cat:runner?'Runner':driving?'Boat':'Player'}})
   }
  }
@@ -374,7 +506,7 @@ function makeChart(actions){
     const ms=m.sampleAt-model.sampleAt;
     period=ms>360?(m.fast?100:225):Math.max(90,Math.min(155,ms));
    }
-   model=m;const p=nav();if(following&&p&&!drag){cx=p.x;cy=p.y}draw()},center,fit,zoomAt,resize,
+   model=m;draw()},center,fit,zoomAt,resize,mapAngle,
   // A view transition captures the new map before the next animation frame.
   redrawNow(){resize();if(schedule)cancelAnimationFrame(schedule);paint(performance.now())},
   start(p){center(p||{x:70,y:0},Math.max(5,Math.min(W/97,H/74)),!!p)},

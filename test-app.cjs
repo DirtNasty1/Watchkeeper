@@ -78,7 +78,7 @@ const globals = {
   },
   clearInterval(id){if(id===2)fastTimer=null},
   makeChart:()=>chart,
-  Cargo:{render(props){cargoProps=props},updatePosition(pos){cargoPosition=pos}},
+  Cargo:{...require('./cargo.js'),render(props){cargoProps=props},updatePosition(pos){cargoPosition=pos}},
   async fetch(url){
     if(offline)throw Error('Disconnected');
     let data;
@@ -100,7 +100,7 @@ function launch(overrides={}){
   fields.set('[data-action=pin]',new Field('pin'));
   const sandbox=vm.createContext({...globals,...overrides});
   sandbox.window=sandbox;
-  for(const file of ['ports.js','helm.js','dashboard.js','deck.js','layout-grid.js','layout.js','release.js','updates.js','feedback-model.js','report-model.js','feedback.js','hotkey.js','app.js'])
+  for(const file of ['item-icons.js','ports.js','helm.js','dashboard.js','deck.js','layout-grid.js','layout.js','release.js','updates.js','feedback-model.js','report-model.js','feedback.js','hotkey.js','instruments.js','field.js','onboard.js','app.js'])
     vm.runInContext(read(file),sandbox,{filename:file});
   return sandbox;
 }
@@ -676,11 +676,58 @@ async function checkGameLauncher(){
   delete state.gameStatus;state.slots=existing;
   console.log('Steam button visibility, launch request, duplicate clicks, game exit and retry passed.');
 }
+async function checkThemes(){
+  memory.clear();launch();await settle();
+  const selected=theme=>{
+    assert.equal(document.body.dataset.theme,theme);
+    assert.equal(chartModel.theme,theme);
+  };
+  const pick=theme=>{
+    click({action:'themes'});
+    const choices=html('#dialogin').match(/data-theme-choice="[^"]+"/g);
+    assert.deepEqual(choices,['data-theme-choice="helm"','data-theme-choice="classic"']);
+    click({themeChoice:theme});
+    selected(theme);
+  };
+  selected('helm');
+  click({dashboard:'sailing'});
+  assert.match(html('#rail'),/id="wkDials"/);
+  assert.match(html('#rail'),/id="wkGuidance"/);
+  click({dashboard:'aboard'});
+  assert.match(html('#rail'),/id="onboardLocator"/);
+  assert.match(html('#rail'),/id="shipSearch"/);
+  const saveBoard=()=>{
+   click({layout:'edit'});click({layout:'save'});
+  };
+  saveBoard();
+  const original=memory.get('wk1.layout.helm.v1.aboard');
+  assert.ok(JSON.parse(original).some(row=>row.id==='locator'));
+  pick('classic');
+  assert.doesNotMatch(html('#rail'),/id="onboardLocator"/);
+  assert.match(html('#rail'),/Ship storage/);
+  saveBoard();
+  const legacy=memory.get('wk1.layout.v1.aboard');
+  assert.ok(JSON.parse(legacy).every(row=>row.id!=='locator'));
+  launch();await settle();
+  selected('classic');
+  pick('helm');
+  assert.match(html('#rail'),/id="onboardLocator"/);
+  click({dashboard:'explore'});
+  assert.equal(chartModel.explore,true);
+  assert.match(html('#rail'),/id="packSearch"/);
+  assert.match(html('#rail'),/Return to ship/);
+  launch();await settle();selected('helm');
+  assert.equal(memory.get('wk1.layout.v1.aboard'),legacy);
+  assert.equal(memory.get('wk1.layout.helm.v1.aboard'),original);
+  console.log('Theme picker, Helm dashboards and independent Classic layouts passed.');
+}
 async function main(){
   await checkSingleMonitor();
   await checkGameLauncher();
   await checkFirstSave();
-  memory.clear();saveReads=0;
+  await checkThemes();
+  // Run the full original Beta 7 regression set against the Classic layout.
+  memory.clear();memory.set('wk1.theme','"classic"');saveReads=0;
   launch();
   await settle();
   assert.equal(updateReads,0,'The browser viewer stays offline on launch');

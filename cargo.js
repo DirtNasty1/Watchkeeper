@@ -256,6 +256,7 @@
       b.type='button';b.tabIndex=-1;
       b.dataset.key=b.dataset.focusKey=String(r.id);
       b.setAttribute('role','option');b.setAttribute('aria-selected','false');
+      if(!boxMode)b.insertAdjacentHTML('beforeend',window.ItemIcons.render(r.name));
       const item=node('span','cg-title',r.name);
       if(boxMode){
         const loc=mode==='ship'?(r.box.estimatedAboard?'Est. aboard':''):aboard(r.box);
@@ -322,8 +323,9 @@
     };
     return b;
   }
-  function heading(title,subtitle,tag){
+  function heading(title,subtitle,tag,withItemIcon=false){
     const head=node('div','cg-head'),copy=node('div','cg-copy');
+    if(withItemIcon)head.insertAdjacentHTML('beforeend',window.ItemIcons.render(title));
     copy.append(node('h2','',title),subtitle);
     head.append(copy);
     if(tag) head.append(tag);
@@ -338,7 +340,7 @@
       subhead.append(sourceTag(numbers.format(live)+' live + '+numbers.format(item.count-live)+' saved'));
     }else subhead.append(sourceTag(type));
     subhead.append(node('span','',countText(sources.length,'location')));
-    heading(item.name,subhead,node('strong','cg-total','x '+numbers.format(item.count)));
+    heading(item.name,subhead,node('strong','cg-total','x '+numbers.format(item.count)),true);
     for (const {container,count,live} of sources){
       const line=node('div','cg-source');
       line.dataset.key=container?'box-'+container.id:'pack';
@@ -381,6 +383,7 @@
       const b=node('button','cg-row');
       b.dataset.key=b.dataset.focusKey='item-'+item.id;
       b.type='button';b.title='Find '+item.name+' in all locations';
+      b.insertAdjacentHTML('beforeend',window.ItemIcons.render(item.name));
       b.append(node('span','cg-title',item.name),node('span','cg-qty','x '+numbers.format(item.count)));
       b.insertAdjacentHTML('beforeend',icon('chevron'));
       b.onclick=()=>{
@@ -410,5 +413,5 @@
     draw(mounted&&!jump);
     if(jump&&boxId!=null&&chosen===boxId)dom.list.querySelector('[aria-selected="true"]')?.scrollIntoView({block:'nearest'});
   }
-  window.Cargo={render,updatePosition};
+  window.Cargo={render,updatePosition,catalog,matches,origin};
 })();

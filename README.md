@@ -53,7 +53,7 @@ Select **Locate on ship** to see the box from above and from the side.
 
 ## Install the Windows app
 
-1. Under **Assets** on the [Windows beta release](https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.10), download **`Watchkeeper-Setup-0.1.0-beta.10.exe`**. This is the only Watchkeeper file you need.
+1. Under **Assets** on the [Windows beta release](https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.11), download **`Watchkeeper-Setup-0.1.0-beta.11.exe`**. This is the only Watchkeeper file you need.
 2. Close The Last Caretaker and Watchkeeper. Run Setup. Leave the two game options off to use the map and dashboard from saves, or [enable live tracking](#add-live-tracking).
 3. Click **Install**, then **Launch Watchkeeper**. Choose **Launch Game** at the top right to start The Last Caretaker through Steam. Load your world, click the status button and check **Save source**.
 
@@ -144,6 +144,12 @@ Custom builds and the Node.js viewer check for updates manually. Automatic check
 
 ## Dashboard layouts
 
+Open the gear at the top right of Chart to switch themes. Dark Helm is the default for Beta 11. Choose Classic to use the original interface and recover any earlier layouts. Each theme remembers a separate layout for Sailing, Aboard and Explore. Both themes share pins, notes and tracking settings.
+
+In Sailing, compare the heading line with the orange course and watch speed, fuel and battery readings. The chart contours are decorative. In Aboard, search Ship storage and select a result to highlight its approximate position on the deck plan. Clear a search from Box locator even if you removed Ship storage. In Explore, sort the backpack by name or quantity and follow the return compass. The arrow points toward your ship as you turn, even on a north-up chart. Straight up means the ship is ahead. The bearing is measured clockwise from north. If your heading is unavailable, the compass uses north at the top.
+
+In Dark Helm, open Edit layout and then Panel library. Click a preview to add it or drag it onto the grid. Use the minus button to remove a panel. The chart is required. Turn off Snap to grid for finer adjustments. Only Save layout writes changes.
+
 In Chart, choose **Sailing**, **Aboard** or **Explore** and click **Edit layout**. Drag a tile to reposition it, or drag either bottom corner to change its dimensions. This includes the map. **Panels** lets you add or remove other information, including ship storage and pinned quests. When a tile would overlap another, Watchkeeper swaps them if they fit, or moves the other tile to an open space. Scroll to reach tiles below the window.
 
 **Save layout** remembers just this view on this device. **Cancel** keeps the previous layout. **Reset** followed by **Save layout** restores the original view. Undo is available during editing. Focus a tile and use the arrow keys to move it, or Shift + arrows to resize it. Ctrl+S saves, Ctrl+Z undoes and Escape cancels. Auto picks up the appropriate layout as your activity changes. The editor keeps its original view until you finish. Watchkeeper animates view changes unless your system requests reduced motion.
@@ -151,6 +157,8 @@ In Chart, choose **Sailing**, **Aboard** or **Explore** and click **Edit layout*
 ## Ship locator and exploration
 
 Explore gives the chart about 38% of a wide window. Your pack and objectives sit beside nearby locations and the return route. Smaller windows stack the sections.
+
+Inventory icons are original Watchkeeper illustrations. Related salvage variants can share an icon. Items the app does not recognize get a crate icon and keep their name and quantity.
 
 In **Storage**, the **All boxes** total includes every box under **Ship**. If you see 11 under **Ship** and 29 under **All boxes**, Watchkeeper has located 11 of your 29 boxes aboard. Ship storage recognizes small boxes and stacks. Watchkeeper uses a loose box's position relative to the deck to estimate whether it's aboard.
 
