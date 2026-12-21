@@ -462,24 +462,33 @@ test('Host limits outbound requests to public GitHub release metadata',async()=>
  assert.deepEqual(await checkUpdates(repo,fake),{error:'busy'});assert.deepEqual(await wait,[]);
 });
 test('Patch notes show markdown italics as plain words and keep real asterisks and underscores',async()=>{
- // The Beta 10 release notes themselves, which showed *inside* with its asterisks.
- const shipped=require('node:fs').readFileSync(__dirname+'/release-notes.md','utf8');
+ // Keep Beta 10's original wording as a regression fixture, independent of future release copy.
  const notes=[
   '- Personal details visible *inside* a screenshot are not removed, and _never_ sent.',
   '- **Bold** and ***both*** and *two words* here.',
   '- Keep 5 * 3 * 2, a* b*, file_name_here.txt, my_save_1 and 2*x*y as they are.'
  ].join('\n');
- for(const text of [notes,shipped]){
-  const ui=app(repo,true,{memory:{},version:'0.1.0-beta.10',patchNotes:text});
-  ui.reply=[];
-  await ui.api.startup();
-  assert.doesNotMatch(ui.html,/\*inside\*|\*\*/);
-  assert.match(ui.html,/visible inside a screenshot/);
- }
  const ui=app(repo,true,{memory:{},version:'0.1.0-beta.10',patchNotes:notes});
  ui.reply=[];await ui.api.startup();
+ assert.doesNotMatch(ui.html,/\*inside\*|\*\*/);
+ assert.match(ui.html,/visible inside a screenshot/);
  assert.match(ui.html,/and never sent\./);
  assert.match(ui.html,/<li>Bold and both and two words here\.<\/li>/);
  assert.match(ui.html,/Keep 5 \* 3 \* 2, a\* b\*, file_name_here\.txt, my_save_1 and 2\*x\*y as they are\./);
  assert.match(ui.html,/<h3>Patch notes<\/h3><div tabindex="0"><ul><li>/,'still a bullet list');
+});
+
+test('The update notice shows only the patch bullets from the release file',async()=>{
+ const body=fs.readFileSync(__dirname+'/release-notes.md','utf8').replace(/\r\n/g,'\n');
+ const section=body.split(/^## Patch notes[ \t]*\n/m)[1]?.split(/^## /m)[0];
+ assert.ok(section,'missing patch notes section');
+ const bullets=section.trim().split('\n').filter(line=>line.trim());
+ assert.ok(bullets.length && bullets.every(line=>/^[-*+] \S/.test(line)));
+ const ui=app(repo,true);
+ ui.reply=[row('0.2.0',{body})];
+ await ui.api.startup();
+ const shown=ui.html.match(/<section class="updateNotes">([\s\S]*?)<\/section>/);
+ assert.ok(shown,'missing patch notes in the update dialog');
+ assert.equal((shown[1].match(/<li>/g)||[]).length,bullets.length);
+ assert.doesNotMatch(shown[1],/## /);
 });
