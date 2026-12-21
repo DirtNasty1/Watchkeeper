@@ -35,6 +35,7 @@ jobs:
         run: |
           python3 <<'PY'
           import os
+          import re
           import json
           import urllib.request
           import urllib.parse
@@ -58,8 +59,82 @@ jobs:
 
           version = release["tag_name"]
           release_url = release["html_url"]
-          notes = release.get("body") or "See GitHub for release details."
+          body = (release.get("body") or "").replace("\r\n", "\n").replace("\r", "\n")
           color = 16753920
+
+          # Discord limits an embed description to 4096 characters, counted
+          # here in UTF-16 units so emojis can never push a post over it.
+          DESCRIPTION_LIMIT = 4096
+
+          def size(text):
+              return len(text.encode("utf-16-le")) // 2
+
+          def patch_notes(text):
+              """The short '## Patch notes' section only, as whole items."""
+              lines = text.split("\n")
+              start = next(
+                  (i + 1 for i, line in enumerate(lines)
+                   if re.fullmatch(r" {0,3}##[ \t]+patch notes(?:[ \t]+#+)?[ \t]*", line, re.I)),
+                  None
+              )
+              if start is None:
+                  return []
+              section = []
+              for line in lines[start:]:
+                  if re.match(r"^ {0,3}#{1,2}(?:[ \t]|$)", line):
+                      break
+                  section.append(line.rstrip())
+              # A blank line before indented text can still be part of a bullet.
+              items, current = [], []
+              gap = False
+              for line in section:
+                  if not line:
+                      gap = True
+                      continue
+                  if current and (gap or is_bullet(line)):
+                      if is_bullet(current[0]) and line.startswith((" ", "\t")):
+                          current.append("")
+                      else:
+                          items.append("\n".join(current))
+                          current = []
+                  current.append(line)
+                  gap = False
+              if current:
+                  items.append("\n".join(current))
+              return items
+
+          def is_bullet(item):
+              return len(item) >= 2 and item[0] in "-*+" and item[1] in " \t"
+
+          def join(items):
+              # Bullets stay one list; paragraphs keep a blank line around them.
+              text = ""
+              for i, item in enumerate(items):
+                  if i:
+                      text += "\n" if is_bullet(item) and is_bullet(items[i - 1]) else "\n\n"
+                  text += item
+              return text
+
+          def short_notes(items, links):
+              """Whole patch-note items that fit, then the links."""
+              more = "More details are in the full release notes."
+              if not items:
+                  return "See the full release notes for this version." + links
+              # Only reserve space for the notice if the complete post overflows.
+              full = join(items) + links
+              if size(full) <= DESCRIPTION_LIMIT:
+                  return full
+              suffix = "\n\n" + more + links
+              kept = []
+              for item in items:
+                  if size(join(kept + [item]) + suffix) > DESCRIPTION_LIMIT:
+                      break
+                  kept.append(item)
+              return join(kept) + suffix if kept else more + links
+
+          items = patch_notes(body)
+          if not items:
+              print("No '## Patch notes' section; posting only a pointer and the links.")
 
           installer = next(
               (
@@ -126,8 +201,8 @@ jobs:
 
           announcement_embed = {
               "title": f"Watchkeeper {version} Released!",
-              "description": (
-                  notes[:3300] +
+              "description": short_notes(
+                  items,
                   f"\n\n[Download Windows Installer]({installer})"
                   f"\n[Full Release Details]({release_url})"
               ),
@@ -139,7 +214,10 @@ jobs:
 
           changelog_embed = {
               "title": f"Changelog - {version}",
-              "description": notes[:3700],
+              "description": short_notes(
+                  items,
+                  f"\n\n[Full Release Details]({release_url})"
+              ),
               "url": release_url,
               "color": color
           }
