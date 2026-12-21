@@ -174,3 +174,41 @@ test('Nothing reaches the network: only the faked GitHub and Discord calls are m
  const r=announce(release('## Patch notes\n\n- x'));
  assert.deepEqual(r.calls.map(c=>c.url.split('?')[0]),['https://api.github.com/repos/DirtNasty1/Watchkeeper/releases/tags/v9.9.9',HOOK.downloads,HOOK.announce,HOOK.changelog]);
 });
+
+test('Both descriptions retain every bullet when the final post fits exactly',{skip},()=>{
+ const links='[Full Release Details]('+PAGE+')';
+ for(const [channel,tail] of [['announce','\n\n[Download Windows Installer]('+SETUP+')\n'+links],['changelog','\n\n'+links]]){
+  const last='\n- Fix.';
+  const first='- ' + 'x'.repeat(4096-units(tail)-units(last)-2);
+  const body=first+last;
+  const r=announce(release('## Patch notes\n'+body));
+  assert.equal(r.status,0,r.out);
+  assert.equal(units(body+tail),4096);
+  assert.ok(r[channel].description===body+tail,channel+' dropped a bullet that fit');
+ }
+});
+
+test('A new top-level or second-level heading ends the notes even with Markdown whitespace',{skip},()=>{
+ for(const heading of ['# Updating','   ## Report privacy','##\tBefore uninstalling']){
+  const r=announce(release('## Patch notes\r\n- Public change.\r\n\r\n'+heading+'\r\nOther instructions.'));
+  assert.equal(r.status,0,r.out);
+  for(const embed of [r.announce,r.changelog]){
+   assert.ok(embed.description.startsWith('- Public change.\n\n['),heading);
+   assert.doesNotMatch(embed.description,/Other instructions/);
+  }
+ }
+});
+
+test('An indented second paragraph stays with its bullet when shortening',{skip},()=>{
+ const body='## Patch notes\n- Keep this.\n- Second item.\n\n  ';
+ const short=announce(release(body+'More about the second item.'));
+ const long=announce(release(body+'x'.repeat(4200)));
+ assert.equal(short.status,0,short.out);
+ assert.equal(long.status,0,long.out);
+ for(const channel of ['announce','changelog']){
+  assert.match(short[channel].description,/Second item\.\n\n  More about the second item\./);
+  assert.match(long[channel].description,/^- Keep this\.\n\nMore details are in the full release notes\./);
+  assert.doesNotMatch(long[channel].description,/Second item/);
+  assert.ok(units(long[channel].description)<=4096);
+ }
+});

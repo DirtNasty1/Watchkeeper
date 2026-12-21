@@ -35,6 +35,7 @@ jobs:
         run: |
           python3 <<'PY'
           import os
+          import re
           import json
           import urllib.request
           import urllib.parse
@@ -73,33 +74,37 @@ jobs:
               lines = text.split("\n")
               start = next(
                   (i + 1 for i, line in enumerate(lines)
-                   if line.strip().lower() == "## patch notes"),
+                   if re.fullmatch(r" {0,3}##[ \t]+patch notes(?:[ \t]+#+)?[ \t]*", line, re.I)),
                   None
               )
               if start is None:
                   return []
               section = []
               for line in lines[start:]:
-                  if line.startswith("## "):
+                  if re.match(r"^ {0,3}#{1,2}(?:[ \t]|$)", line):
                       break
                   section.append(line.rstrip())
-              # A bullet keeps its indented continuation lines; other text is
-              # kept as whole paragraphs. Nothing is ever split mid-item.
+              # A blank line before indented text can still be part of a bullet.
               items, current = [], []
+              gap = False
               for line in section:
-                  starts_item = line.lstrip()[:2] in ("- ", "* ", "+ ") and not line.startswith((" ", "\t"))
-                  if not line.strip() or starts_item:
-                      if current:
+                  if not line:
+                      gap = True
+                      continue
+                  if current and (gap or is_bullet(line)):
+                      if is_bullet(current[0]) and line.startswith((" ", "\t")):
+                          current.append("")
+                      else:
                           items.append("\n".join(current))
-                      current = [line] if line.strip() else []
-                  else:
-                      current.append(line)
+                          current = []
+                  current.append(line)
+                  gap = False
               if current:
                   items.append("\n".join(current))
-              return [item for item in items if item.strip()]
+              return items
 
           def is_bullet(item):
-              return item[:2] in ("- ", "* ", "+ ")
+              return len(item) >= 2 and item[0] in "-*+" and item[1] in " \t"
 
           def join(items):
               # Bullets stay one list; paragraphs keep a blank line around them.
@@ -110,24 +115,25 @@ jobs:
                   text += item
               return text
 
-          def short_notes(links):
+          def short_notes(items, links):
               """Whole patch-note items that fit, then the links."""
               more = "More details are in the full release notes."
-              items = patch_notes(body)
               if not items:
                   return "See the full release notes for this version." + links
+              # Only reserve space for the notice if the complete post overflows.
+              full = join(items) + links
+              if size(full) <= DESCRIPTION_LIMIT:
+                  return full
+              suffix = "\n\n" + more + links
               kept = []
               for item in items:
-                  reserve = "\n\n" + more if len(kept) + 1 < len(items) else ""
-                  if size(join(kept + [item]) + reserve + links) > DESCRIPTION_LIMIT:
+                  if size(join(kept + [item]) + suffix) > DESCRIPTION_LIMIT:
                       break
                   kept.append(item)
-              text = join(kept)
-              if len(kept) < len(items):
-                  text = (text + "\n\n" if text else "") + more
-              return text + links
+              return join(kept) + suffix if kept else more + links
 
-          if not patch_notes(body):
+          items = patch_notes(body)
+          if not items:
               print("No '## Patch notes' section; posting only a pointer and the links.")
 
           installer = next(
@@ -196,6 +202,7 @@ jobs:
           announcement_embed = {
               "title": f"Watchkeeper {version} Released!",
               "description": short_notes(
+                  items,
                   f"\n\n[Download Windows Installer]({installer})"
                   f"\n[Full Release Details]({release_url})"
               ),
@@ -208,6 +215,7 @@ jobs:
           changelog_embed = {
               "title": f"Changelog - {version}",
               "description": short_notes(
+                  items,
                   f"\n\n[Full Release Details]({release_url})"
               ),
               "url": release_url,
