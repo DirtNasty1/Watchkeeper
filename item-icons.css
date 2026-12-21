@@ -1,0 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Decorative companions to the item names, with no network or font dependencies. */
+svg.itemIcon {
+ display:block; flex:none; width:2.3em; height:1.725em; pointer-events:none;
+ fill:none; stroke:none;
+}

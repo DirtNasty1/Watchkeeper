@@ -112,8 +112,9 @@
  }
  function model(id,inventory,saved,live,manifest,pose){
   const key=idKey(id),boxes=inventory?.boxes||[];
-  const box=boxes.find(b=>idKey(b.id)===key);
-  if(!box||box.aboard!==true)return {box,points:[]};
+  // A null ID requests the whole deck, with no destination or guidance line.
+  const box=id===null?null:boxes.find(b=>idKey(b.id)===key);
+  if(id!==null&&box?.aboard!==true)return {box,points:[]};
   const previous=new Map((saved?.inventory?.boxes||[]).map(b=>[idKey(b.id),b]));
   // The inventory clock is coarser than the vessel feed. Never pair a later
   // pose with the same scan or subtract the boat's travel from a fixed box.
@@ -192,7 +193,8 @@
    return `<p class="deckMissing">${reason}</p>`;
   }
   const match=item&&box.items?.find(i=>i.id===item.id);
-  const itemLine=item?`<div class="deckMatch"><strong>${escape(match?.name||item.name)} <small>${box.live?'Live':'Saved'}</small></strong><b>${match?'× '+match.count.toLocaleString('en-US'):'No longer listed'}</b></div>`:'';
+  const itemName=match?.name||item?.name;
+  const itemLine=item?`<div class="deckMatch">${root.ItemIcons.render(itemName)}<strong>${escape(itemName)} <small>${box.live?'Live':'Saved'}</small></strong><b>${match?'× '+match.count.toLocaleString('en-US'):'No longer listed'}</b></div>`:'';
   const d=direction(target);
   const height=finite(player?.up)&&finite(target.up)?target.up-player.up:null;
   const level=height===null?'':Math.abs(height)<.4?'Near your marker’s height':m(height)+(height>0?' above':' below')+' your marker';

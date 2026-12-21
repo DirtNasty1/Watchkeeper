@@ -1,0 +1,156 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Size the instrument typography against each individual layout cell. */
+#chart #rail .fieldPanel {
+ --field-mint:#66efd9;
+ --field-amber:#ff941e;
+ --field-text:clamp(14px,min(4.2cqw,9cqh),20px);
+ --field-icon:clamp(18px,5.5cqw,29px);
+ color:#f2f8fa;
+ font-variant-numeric:tabular-nums;
+}
+#chart #rail .fieldPanel h2 {
+ display:flex;align-items:center;gap:clamp(6px,2cqw,12px);
+ font-size:clamp(16px,min(5.15cqw,12cqh),24px);
+ font-weight:650;line-height:1.22;letter-spacing:-.015em;
+}
+#chart #rail .fieldPanel h2 svg,
+#chart #rail .fieldPanel.nearPanel svg {
+ width:var(--field-icon);height:var(--field-icon);color:var(--field-mint);
+}
+#chart #rail .activePanel.fieldPanel h2 svg {color:var(--field-amber)}
+#chart #rail .fieldPanel .sectionlink {
+ color:var(--field-mint);font-size:clamp(12px,3.45cqw,16px);padding-block:3px;
+}
+#chart #rail .fieldPanel .sectionlink:hover {color:#fff}
+#chart #rail .fieldPanel p {margin-top:10px;font-size:clamp(13px,3.8cqw,16px)}
+#chart #rail .fieldPanel button:focus-visible {border-radius:4px}
+#chart #rail .fieldPanel .mono {
+ font:600 var(--field-text)/1.3 var(--sans);
+ color:var(--field-mint);margin-left:auto;
+ font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+
+/* Keep full names, live distances and quest counters, even on small tiles. */
+#chart #rail .nearPanel.fieldPanel {
+ display:flex;flex-direction:column;
+}
+#chart #rail .nearPanel.fieldPanel button {
+ flex:1;display:flex;align-items:center;justify-content:flex-start;
+ font-size:var(--field-text);gap:clamp(8px,2.6cqw,16px);
+ font-weight:500;border-bottom:1px solid var(--line);border-top:none;
+ margin:0;padding:clamp(4px,2.4cqh,12px) 0;
+}
+#chart #rail .nearPanel.fieldPanel button:last-child {border-bottom:0}
+#chart #rail .nearPanel.fieldPanel button:first-of-type {margin-top:clamp(4px,3cqh,10px)}
+#chart #rail .nearPanel.fieldPanel button:hover,
+#chart #rail .fieldPanel .questrow:hover {background:#42ddc009}
+#chart #rail .fieldPanel .questrow {
+ gap:clamp(8px,2.5cqw,16px);align-items:center;
+ padding:clamp(5px,4cqh,15px) 0;
+}
+#chart #rail .fieldPanel .questrow .tile {
+ width:var(--field-icon);height:var(--field-icon);
+ color:var(--field-amber);background:transparent;
+}
+#chart #rail .fieldPanel .questrow .tile svg {width:100%;height:100%}
+#chart #rail .fieldPanel .questrow strong {font-size:var(--field-text);line-height:1.2}
+#chart #rail .fieldPanel .questrow small {
+ font-size:clamp(12px,min(3.65cqw,7.8cqh),17px);
+ color:#b6cdd7;margin-top:3px;line-height:1.25;
+}
+#chart #rail .fieldQuests {margin-top:clamp(5px,4cqh,12px)}
+#chart #rail .fieldPriority {
+ background:linear-gradient(96deg,#ff9c131c,#14354099 72%);
+ border-left:clamp(3px,1cqw,5px) solid var(--field-amber);
+ border-radius:4px;min-width:0;
+}
+#chart #rail .fieldPriority+.fieldPriority {margin-top:4px}
+#chart #rail .fieldPriority .questrow {
+ padding:clamp(6px,4.4cqh,12px) clamp(6px,2.4cqw,14px);
+ border-top:0;
+}
+#chart #rail .fieldPriority .questrow:hover {background:#ffb94a13}
+#chart #rail .fieldPanel .objectives {
+ color:#bce9e3;font:400 clamp(12px,3.4cqw,16px)/1.4 var(--sans);
+}
+@container panel (min-width:635px) {
+ .fieldQuests {display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:0 24px}
+}
+
+/* The backpack query and capacity stay visible when scrolling a long pack. */
+#chart #rail .fieldPanel.packPanel {
+ display:flex;flex-direction:column;height:100%;
+ gap:clamp(5px,1.6cqh,14px);
+}
+#chart #rail .fieldSource {
+ color:var(--soft);font:600 clamp(10px,3.1cqw,14px) var(--sans);
+ letter-spacing:.07em;text-transform:uppercase;
+}
+#chart #rail .fieldSource.mint {color:var(--field-mint)}
+#chart #rail .fieldSource.mint::before {
+ content:"";display:inline-block;vertical-align:.1em;margin-right:.55em;
+ width:.58em;height:.58em;background:currentColor;border-radius:50%;
+}
+.fieldPackTools {display:flex;align-items:center;gap:8px}
+.fieldCapacity {
+ display:flex;align-items:center;flex:1;min-width:0;gap:8px;flex-wrap:wrap;
+ color:#bfd4dd;font-size:clamp(12px,3.65cqw,17px);
+}
+.fieldCapacity .track {flex:1 0 40px;margin:0;height:6px}
+#chart #rail .fieldPackTools select {
+ flex:none;field-sizing:content;min-width:5.7em;
+ color:#e0eff3;color-scheme:dark;background:#061921;border:1px solid #496a75;
+ font-size:clamp(12px,3.25cqw,15px);font-weight:500;
+ padding:3px 6px;border-radius:5px;cursor:pointer;
+}
+#chart #rail .fieldPackTools select:hover {border-color:var(--field-mint)}
+.fieldSearch {
+ display:flex;gap:9px;align-items:center;flex:none;padding:0 10px;
+ color:#bfd4dd;border:1px solid #43616c;background:#061921;
+ border-radius:7px;height:clamp(30px,6.3cqh,46px);
+}
+.fieldSearch:focus-within {border-color:var(--field-mint)}
+.fieldSearch input {
+ color:#fff;flex:1;height:100%;padding:0;
+ font-size:clamp(13px,3.9cqw,18px);
+}
+.fieldSearch input::placeholder {color:#a6bec8}
+.fieldSearch input:focus-visible {outline:none}
+#chart #rail .fieldPanel #packRows {
+ display:grid;grid-template-columns:1fr;
+ min-height:0;max-height:none;overflow:auto;align-content:start;
+ flex:1 1 auto;padding-right:2px;
+}
+#chart #rail .fieldPanel .fieldStock {
+ display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;
+ gap:clamp(10px,3.5cqw,20px);border-bottom:1px solid var(--line);
+ min-height:clamp(39px,11.2cqh,104px);padding:4px 0;
+ font-size:clamp(14px,min(4.75cqw,4.7cqh),22px);
+ font-weight:600;overflow-wrap:anywhere;
+}
+#chart #rail .fieldPanel .fieldStock b {
+ color:var(--field-mint);font-size:1.14em;font-weight:660;
+}
+#chart #rail .fieldPanel .fieldStock:hover {background:#64f2da08}
+.fieldStock .itemIcon {
+ width:clamp(36px,min(17cqw,11.4cqh),86px);
+ height:auto;filter:drop-shadow(0 2px 1px #0006);
+}
+@container panel (min-width:610px) {
+ #chart #rail .fieldPanel #packRows {grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0 22px}
+}
+@container panel (max-height:185px) {
+ #chart.layoutOn #rail .layoutContent>.panel.fieldPanel {padding-block:8px}
+ #chart.layoutOn #rail .fieldPanel .questrow {padding-block:5px}
+ #chart.layoutOn #rail .fieldPanel.packPanel {height:auto}
+ #chart #rail .fieldPanel #packRows {overflow:visible;flex:none}
+}
+@container panel (max-width:330px) {
+ #chart #rail .fieldPanel .sectionlink svg {display:none}
+ #chart #rail .fieldSource.mint::before {display:none}
+}
+
+@container panel (max-height:130px){
+ #chart #rail .nearPanel.fieldPanel button{padding-block:2px}
+}
+

@@ -2,8 +2,8 @@ WATCHKEEPER  |  The Last Caretaker
 Windows companion, beta
 
 INSTALL
-1. Download Watchkeeper-Setup-0.1.0-beta.10.exe under Assets.
-   https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.10
+1. Download Watchkeeper-Setup-0.1.0-beta.11.exe under Assets.
+   https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.11
 2. Close The Last Caretaker and Watchkeeper, then run Setup. The default installation reads your saves without any mods. For live tracking or automatic launch, see the optional steps below.
 3. Choose Install, then Launch Watchkeeper. Click Launch Game to start The Last Caretaker through Steam. Start a new game or load a world and check Save source using the top-right status button.
 
@@ -69,6 +69,12 @@ UNINSTALL
 Close the game and Watchkeeper. In Windows Settings, open Apps, then Installed apps. Find Watchkeeper and choose Uninstall. Your saves and Watchkeeper settings stay on your PC. The shared UE4SS loader stays installed.
 
 DASHBOARD
+
+Open the gear at the top right of Chart to switch themes. Dark Helm is the default for Beta 11. Choose Classic to use the original interface and recover any earlier layouts. Each theme remembers a separate layout for Sailing, Aboard and Explore. Both themes share pins, notes and tracking settings.
+
+In Sailing, compare the heading line with the orange course and watch speed, fuel and battery readings. The chart contours are decorative. In Aboard, search Ship storage and select a result to highlight its approximate position on the deck plan. Clear a search from Box locator even if you removed Ship storage. In Explore, sort the backpack by name or quantity and follow the return compass. The arrow points toward your ship as you turn, even on a north-up chart. Straight up means the ship is ahead. The bearing is measured clockwise from north. If your heading is unavailable, the compass uses north at the top.
+
+In Dark Helm, open Edit layout and then Panel library. Click a preview to add it or drag it onto the grid. Use the minus button to remove a panel. The chart is required. Turn off Snap to grid for finer adjustments. Only Save layout writes changes.
 Open Chart and choose Overview if a location or quest is open. Auto switches the side panel as you play. Pick a view to hold it open, then select Auto to resume switching. Estimated views use position or movement when the game cannot confirm deck or helm status.
 
   Sailing   See vessel readings, navigation and nearby locations.
@@ -88,6 +94,8 @@ With the Beta 5 live tracking mod or later, Auto uses a rotating truck icon and 
 Choose a location or a quest and select Set course. The route is a straight line in Watchkeeper. Coordinates are approximate, with east +X and south +Y. 1 unit = 100 m. Use the in-game gate to cross between regions. Boat speed is in knots. ETA assumes a steady speed. Grid includes connected modules, Boat uses the total reported by the vessel and Main covers only the original tank or battery. Saved shows the selected save's value. Choose Alerts to change warning levels and enable sounds for live readings. Find fuel points to the nearest refuel outpost. Its remaining stock is unknown.
 
 STORAGE
+Inventory icons are original Watchkeeper illustrations. Related salvage variants can share an icon. Items the app does not recognize get a crate icon and keep their name and quantity.
+
 Search All items for combined quantities by location. Backpack shows what you carry. Select a box name for its contents. Use Show on chart for a shore box or to see the general area on the world chart.
 
 The All boxes total includes every box under Ship. If you see 11 under Ship and 29 under All boxes, Watchkeeper has located 11 of your 29 boxes aboard. Ship storage recognizes small boxes and stacks. Watchkeeper uses a loose box's position relative to the deck to estimate whether it's aboard.

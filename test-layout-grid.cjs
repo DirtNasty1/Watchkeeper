@@ -3,18 +3,19 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const grid=require('./layout-grid.js');
-const ids=['map','return','route','nearby','tanks','voyage','pack','ship','pinned','quests'];
+const ids=['map','return','route','nearby','tanks','voyage','pack','ship','pinned','quests','gauges','locator'];
 const find=(rows,id)=>rows.find(r=>r.id===id);
 const rect=(id,x,y,w=8,h=8)=>({id,x,y,w,h});
 function valid(rows,width){
  assert.equal(new Set(rows.map(r=>r.id)).size,rows.length);
  for(const [i,r] of rows.entries()){
   assert.ok(ids.includes(r.id));
-  assert.ok([r.x,r.y,r.w,r.h].every(Number.isInteger));
-  assert.ok(r.x>=0&&r.x+r.w<=24&&r.y>=0&&r.y<=96+9*36);
+  assert.ok([r.x,r.y,r.w,r.h].every(n=>Number.isInteger(n*(r.fine?8:1))));
+  assert.ok(r.x>=0&&r.x+r.w<=24&&r.y>=0&&r.y<=96+(ids.length-1)*36);
   assert.ok(r.h>=grid.minHeight(r.id)&&r.h<=36);
   const pixels=(width+8)*r.w/24-8;
-  assert.ok(pixels>=Math.min(width,r.id==='map'?335:250)-1e-8);
+  if(r.compact)assert.ok(['gauges','route','tanks'].includes(r.id));
+  assert.ok(pixels>=Math.min(width,r.id==='map'?335:r.compact?222:250)-1e-8);
   for(const other of rows.slice(i+1)){
    assert.ok(r.x>=other.x+other.w||other.x>=r.x+r.w||
     r.y>=other.y+other.h||other.y>=r.y+r.h,'Overlap '+r.id+' and '+other.id);
@@ -127,4 +128,46 @@ test('Saved geometry remains deterministic through mixed gestures and window siz
   valid(next,width);
   rows=next;
  }
+});
+
+test('Helm presets stay usable on overlays and fit the desktop, including quest pins',()=>{
+ for(const mode of ['sailing','aboard','explore']){
+  for(const width of [320,480,600,640,720,748,808,855,881,930,950,1024,1380,1920,3840]){
+   for(const pin of [true,false]){
+    const rows=grid.helm(mode,width,pin);
+    valid(rows,width);
+    assert.equal(!!find(rows,'pinned'),pin);
+    assert.equal(!!find(rows,'gauges'),mode==='sailing');
+    assert.equal(!!find(rows,'locator'),mode==='aboard');
+    assert.equal(!!find(rows,'return'),mode==='explore');
+    assert.ok(find(rows,'map')&&find(rows,'tanks'));
+    if(width>=950)assert.ok(rows.every(r=>r.y+r.h<=24));
+    if(mode==='sailing'&&!pin)assert.equal(find(rows,'map').w,24);
+    if(mode==='explore'&&width>=950)assert.equal(find(rows,'pack').x,16);
+   }
+  }
+ }
+});
+
+test('Compact Sailing keeps all three instruments visible and Classic keeps its minimums',()=>{
+ for(const w of [682,720,734,765,766,800]){
+  const rows=grid.helm('sailing',w);
+  valid(rows,w);
+  for(const id of ['gauges','tanks','route']){
+   const r=find(rows,id);
+   assert.equal(r.w,8);
+   assert.equal(r.h+r.y,24);
+  }
+  assert.ok(grid.defaults('sailing',w).every(r=>!r.compact));
+  assert.equal(grid.minWidth('tanks',w),Math.ceil(24*258/(w+8)));
+ }
+});
+test('Fine changes survive collision handling, new panels and restoration',()=>{
+ const rows=grid.helm('sailing',734).map(p=>({...p,fine:true}));
+ const moved=grid.change(rows,'gauges',{y:14.125},734);
+ assert.equal(find(moved,'gauges').y,14.125);
+ assert.equal(find(moved,'gauges').w,8);
+ const more=grid.add(moved,'ship',734);
+ assert.ok(find(more,'ship').fine);
+ valid(more,734);
 });

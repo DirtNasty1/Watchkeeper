@@ -1,0 +1,213 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Both dashboards share one preference switch. Classic keeps its existing
+   typography and sidebar and has a separate set of layout keys. */
+.headRight #themes{display:inline-flex;width:32px;height:36px;flex:none;border-radius:6px}
+#themes svg{display:block;width:21px;height:21px}
+#themes:hover{background:#173440}
+.themeChoices{display:grid;gap:10px;margin:22px 0 15px}
+.themeChoice{border-radius:10px;border:1px solid #395562;display:grid;grid-template-columns:86px 1fr 20px;gap:15px;text-align:left;padding:13px}
+.themeChoice[aria-pressed=true]{border-color:var(--mint);background:#14353a;color:var(--mint)}
+.themeChoice strong{display:block;font-weight:650;font-size:16px}
+.themeChoice small{display:block;margin-top:4px;font-size:13px;line-height:1.45;color:#c1d7da}
+.themePreview{display:grid;grid-template:2fr 1fr / repeat(3,1fr);gap:3px;position:relative;background:#04161f;padding:4px;border-radius:5px;height:62px}
+.themePreview:before{content:"";grid-column:span 3;background:radial-gradient(circle at 38% 55%,#6ff8d5 2px,transparent 3px),linear-gradient(160deg,transparent 48%,#ff980d 49% 51%,transparent 52%),linear-gradient(145deg,#197984,#03263b 45%,#06485b)}
+.themePreview i{background:#195060;border-radius:1px}
+[data-theme-choice=classic] .themePreview{grid-template:repeat(3,1fr) / 2fr 1fr}
+[data-theme-choice=classic] .themePreview:before{grid-area:1 / 1 / 4 / 2;background:radial-gradient(circle at 50% 55%,#70e9ce 2px,#144250 3px,transparent 11px),#112d3c}
+@media(max-width:1250px){
+ header .headRight{gap:5px}
+ header:has(#launchGame:not([hidden])) #monitorLabel{display:none}
+}
+@media(max-width:975px){
+ header .headRight>.icon:not(#themes){display:none}
+}
+@media(max-width:750px){
+ header .headRight #themes{width:26px}
+}
+
+/* Dark Helm */
+body[data-theme=helm]{
+ --bg:#051923;--white:#f2f8fb;--line:#1d414e;--border:#2d5461;--soft:#aac6cf;--rail:#091e28;
+ --mint:#64f2da;--amber:#ff9611;--gold:#ffab46;--sea:#041821;
+ grid-template-rows:clamp(54px,7dvh,72px) minmax(0,1fr) clamp(28px,3.5dvh,36px);
+ background:var(--sea);
+}
+[data-theme=helm] header,[data-theme=helm] footer{background:#061b24}
+[data-theme=helm] header{border-color:#335663}
+[data-theme=helm] .brand{font-size:clamp(17px,1.45vw,24px);letter-spacing:2.1px}
+[data-theme=helm] .brand small{font-size:clamp(9px,.73vw,13px);letter-spacing:.26em;color:#c7e0e3}
+[data-theme=helm] .brand img{width:clamp(39px,3.6vw,56px);height:auto}
+[data-theme=helm] nav button{font-size:clamp(14px,1.12vw,20px);font-weight:550;color:#dfebee}
+[data-theme=helm] nav svg{width:1.24em;height:1.24em}
+[data-theme=helm] nav button:hover,[data-theme=helm] nav button.on svg{color:var(--amber)}
+[data-theme=helm] nav button.on:after{background:var(--amber);height:4px}
+[data-theme=helm] nav b{font-size:.75em;background:#123340;color:#aee5de}
+[data-theme=helm] nav b:empty{display:none}
+[data-theme=helm] #sync{font:550 clamp(12px,.96vw,16px) var(--sans);border:0;white-space:nowrap;padding-inline:8px}
+[data-theme=helm] #singleMonitor{border:1px solid var(--border);order:1}
+[data-theme=helm] #singleMonitor.on{color:var(--white);background:transparent;border-color:#648b93}
+[data-theme=helm] #singleMonitor.on svg{display:none}
+[data-theme=helm] #singleMonitor.on span{display:inline;font-size:14px}
+[data-theme=helm] #themes{order:3}
+[data-theme=helm] .headRight>[data-action=full]{order:2}
+[data-theme=helm] #launchGame{color:#211505;background:var(--amber)}
+[data-theme=helm] #launchGame:hover{background:#ffb548}
+[data-theme=helm] #launchGame:disabled{color:white;background:#754100}
+[data-theme=helm] #layoutBar{padding:5px 18px;background:#061b24;box-shadow:none;border-color:#3c5a62}
+[data-theme=helm] #layoutBar .dashButtons{
+ order:-1;width:clamp(350px,37vw,590px);padding:0;border:none;background:none;gap:8px;
+}
+[data-theme=helm] #layoutBar .dashButtons button{
+ color:#f0f5f5;font-size:clamp(14px,1.1vw,19px);font-weight:550;min-height:34px;
+}
+[data-theme=helm] #layoutBar .dashButtons button:hover{background:#173a47}
+[data-theme=helm] #layoutBar .dashButtons button[aria-pressed=true]{
+ background:linear-gradient(100deg,#ff870a,#ffa311);color:#1d1000;box-shadow:none;
+}
+[data-theme=helm] #layoutBar .dashView>.between{display:flex;flex:1;justify-content:end;gap:12px}
+[data-theme=helm] #layoutBar h2{font-size:14px;white-space:nowrap;color:var(--mint)}
+[data-theme=helm] #layoutBar .dashView:has([data-dashboard=auto][aria-pressed=false]) :is(h2,.eyebrow){display:none}
+[data-theme=helm] #layoutBar .editLayout{border-color:#567782;background:none;color:var(--white);font-size:clamp(12px,1vw,16px);padding:6px 12px;gap:8px}
+[data-theme=helm] #layoutBar .editLayout:hover{background:#163542}
+[data-theme=helm] main#chart.layoutOn:not(.layoutEditing){
+ background:var(--sea);scrollbar-gutter:auto;
+}
+[data-theme=helm] #chart.layoutOn:not(.layoutEditing) .layoutCell{
+ border-radius:2px;background:#061b24;border:0;box-shadow:0 0 0 1px #254451;
+}
+[data-theme=helm] #chart.layoutOn #ocean.layoutCell{background:#032032}
+[data-theme=helm] #chart.viewMotion .layoutCell[data-panel=gauges]{view-transition-name:wk-gauges}
+[data-theme=helm] #chart.viewMotion .layoutCell[data-panel=locator]{view-transition-name:wk-locator}
+[data-theme=helm] #chart.layoutOn .glass{background:#061d29db;border-color:#436572}
+[data-theme=helm] #chart.layoutOn #readout{gap:9px;padding:6px 9px}
+[data-theme=helm] #chart.layoutOn #readout strong{font-size:12px}
+[data-theme=helm] #chart.layoutOn .helmToggle{padding-block:5px}
+[data-theme=helm] #chart.layoutOn.helmGuidance #steer{display:none}
+[data-theme=helm] #chart.layoutOn.helmInstruments #readout>div:not(:first-child){display:none}
+@container customMap (max-width:620px){
+ [data-theme=helm] #chart.layoutOn #readout:not(.runner)>div:not(:first-child){display:none}
+ [data-theme=helm] #chart.layoutOn #readout{left:8px;bottom:8px}
+ [data-theme=helm] #chart.layoutOn .tools{left:8px;top:8px;right:104px;gap:5px;max-width:calc(100% - 112px)}
+ [data-theme=helm] #chart.layoutOn .tools .icon{width:32px;height:35px}
+ [data-theme=helm] #chart.layoutOn #searchbox{padding:0 8px;height:35px;gap:5px}
+ [data-theme=helm] #chart.layoutOn #searchbox kbd{display:none}
+ [data-theme=helm] #chart.layoutOn #sea{font-size:11px;right:8px;top:8px;width:90px;height:35px;gap:3px}
+ [data-theme=helm] #chart.layoutOn #sea svg:first-child{display:none}
+ [data-theme=helm] #chart.layoutOn .controls{right:8px}
+}
+@container customMap (max-height:360px){
+ [data-theme=helm] #chart.layoutOn .controls{right:6px;top:54%}
+ [data-theme=helm] #chart.layoutOn .controls button{width:30px;height:30px}
+ [data-theme=helm] #chart.layoutOn #steer{bottom:56px}
+ [data-theme=helm] #chart.layoutOn #readout{padding:4px 7px}
+}
+@media(max-width:1250px){
+ [data-theme=helm] header:has(#launchGame:not([hidden])) .brand div{display:none}
+ [data-theme=helm] #singleMonitor.on span{font-size:12px}
+}
+@media(max-width:1000px){
+ [data-theme=helm] #layoutBar .dashView .eyebrow{display:none}
+ [data-theme=helm] #layoutBar .dashView>.between{gap:8px}
+ [data-theme=helm] #layoutBar .dashButtons{width:320px}
+ [data-theme=helm] nav button{padding-inline:8px}
+}
+@media(max-width:930px){
+ [data-theme=helm] #singleMonitor.on svg{display:block}
+ [data-theme=helm] #singleMonitor.on span{display:none}
+}
+@media(max-height:680px){
+ [data-theme=helm] #layoutBar{padding-block:3px}
+ [data-theme=helm] #layoutBar .dashView{min-height:34px}
+ [data-theme=helm] #layoutBar .dashButtons button{min-height:30px;padding-block:4px}
+}
+@media(max-width:720px){
+ [data-theme=helm] #layoutBar h2{display:none}
+ [data-theme=helm] #layoutBar .dashButtons{max-width:calc(100vw - 150px)}
+ [data-theme=helm] #layoutBar .dashButtons button{font-size:12px}
+}
+
+/* Edit mode keeps all six previews mounted while exposing their handles. */
+body[data-theme=helm]:has(#chart.layoutEditing){grid-template-rows:clamp(54px,7dvh,72px) minmax(0,1fr) clamp(35px,4.8dvh,49px)}
+[data-theme=helm] #chart.layoutEditing~footer{display:none}
+#layoutGuide{
+ display:flex;align-items:center;gap:22px;padding:0 18px;color:#d7eaed;
+ font-size:clamp(12px,1vw,16px);border-top:1px solid #34616b;background:#071e28;
+}
+#layoutGuide>span,#layoutGuide button{display:flex;align-items:center;gap:8px}
+#layoutGuide svg{color:var(--mint);width:18px;height:18px}
+#layoutGuide button{margin-left:auto;font-size:inherit}
+#layoutGuide [role=switch] span{display:block;background:#38525e;border-radius:12px;padding:3px;width:39px}
+#layoutGuide [role=switch] span:before{content:"";display:block;background:#fff;width:14px;height:14px;border-radius:50%}
+#layoutGuide [aria-checked=true] span{background:var(--mint)}
+#layoutGuide [aria-checked=true] span:before{background:#06212a;margin-left:auto}
+#layoutGuide #editMessage{color:var(--mint);font-size:13px}
+[data-theme=helm] main#chart.layoutOn.layoutEditing{
+ background:radial-gradient(#2a858a .9px,transparent 1.25px) 4px 4px/10px 10px,#051721;
+ scrollbar-gutter:auto;
+}
+[data-theme=helm] #chart.layoutEditing #layoutBar{
+ padding:8px clamp(10px,1.4vw,24px);
+ background:linear-gradient(100deg,#103947,#08232f);border-color:#315969;
+}
+[data-theme=helm] .layoutName{font-size:clamp(16px,1.25vw,22px)}
+[data-theme=helm] .layoutName>svg{width:1.45em;height:1.45em;color:var(--amber)}
+[data-theme=helm] .layoutName strong{font-size:1.25em;letter-spacing:-.02em}
+[data-theme=helm] .layoutName span{border-left:1px solid #69858d;padding-left:18px;margin-left:10px}
+[data-theme=helm] .layoutName small{font-size:.86em}
+[data-theme=helm] .layoutActions button{font-size:clamp(13px,1vw,17px);gap:8px;border-radius:6px;background:transparent;color:#f2f8fa}
+[data-theme=helm] .layoutActions button:disabled{opacity:.5}
+[data-theme=helm] .layoutActions button:hover{background:#205061}
+[data-theme=helm] .layoutActions [data-layout=panels]{border:1px solid var(--mint);color:var(--mint);margin-right:10px;padding-inline:15px}
+body:has(#layoutPicker.helmDrawer[open]) [data-layout=panels]{background:var(--mint);color:#03212c}
+[data-theme=helm] .layoutActions [data-layout=save]{background:linear-gradient(95deg,#ff9211,#ffa813);color:#100e09;font-weight:650;padding-inline:16px}
+[data-theme=helm] .layoutActions [data-layout=save]:hover{background:#ffb447}
+[data-theme=helm] #chart.layoutEditing .layoutCell{border:1px solid #36717a;border-radius:6px;background:#061b24}
+[data-theme=helm] #chart.layoutEditing .layoutCell:is(.layoutActive,:focus-within){
+ border-color:var(--amber);box-shadow:0 0 0 1.5px var(--amber),0 0 10px #ff90042e;
+}
+[data-theme=helm] #chart.layoutEditing .layoutCell:focus-within .layoutGrip svg{color:#ffad29}
+[data-theme=helm] #chart.layoutEditing .layoutContent{opacity:.94;height:calc(100% - 34px);margin-top:34px;overflow:hidden;mask-image:none}
+[data-theme=helm] #chart.layoutEditing #rail .layoutContent>.panel{padding-top:6px}
+[data-theme=helm] #chart.layoutEditing :is(.wkTankHead,.wkCourseHead){display:none}
+[data-theme=helm] #chart.layoutEditing .layoutMove{background:none;border-radius:0;outline-offset:-3px}
+[data-theme=helm] .layoutMove .layoutGrip{
+ background:linear-gradient(95deg,#103747,#082531);padding:0 42px 0 10px;height:34px;
+ font-size:clamp(14px,1.12vw,19px);font-weight:650;color:#f1fafc;gap:10px;
+}
+[data-theme=helm] .layoutMove .layoutGrip span{display:none}
+[data-theme=helm] .layoutMove .layoutGrip svg{color:#72ecde;width:18px;height:18px;stroke-width:3.5}
+[data-theme=helm] .layoutMove:hover .layoutGrip{background:#135363}
+[data-theme=helm] .layoutSize{width:28px;height:28px;border:none;background:transparent;color:var(--mint)}
+[data-theme=helm] .layoutSize.left{opacity:0}
+[data-theme=helm] .layoutCell:is(:hover,:focus-within) .layoutSize.left{opacity:1}
+[data-theme=helm] .layoutCell:focus-within .layoutSize{color:var(--amber)}
+[data-theme=helm] .layoutSize:hover{background:#22454e}
+.editRemove,.editLock{position:absolute;z-index:7;inset:0 0 auto auto;display:flex;align-items:center;justify-content:center;width:36px;height:34px;color:#c6e2e5}
+.editRemove:hover{color:#ffb274}
+.editRemove svg,.editLock svg{width:19px;height:19px}
+[data-theme=helm] main#chart.layoutOn.layoutFine{
+ grid-template-columns:repeat(192,minmax(0,1fr));gap:0;padding:0 4px 4px;
+}
+[data-theme=helm] #chart.layoutFine #layoutBar{margin:0 -4px 4px}
+[data-theme=helm] #chart.layoutFine .layoutCell{margin:4px}
+@media(max-width:1050px){
+ [data-theme=helm] .layoutActions button{padding:5px 8px}
+ [data-theme=helm] .layoutName small,#layoutGuide #editMessage{display:none}
+}
+@media(max-width:910px){
+ [data-theme=helm] .layoutActions button span,[data-theme=helm] .layoutActions [data-layout=cancel] svg{display:none}
+ [data-theme=helm] .layoutActions [data-layout=panels]{margin:0;padding:5px 9px}
+ [data-theme=helm] .layoutName span{padding-left:9px;margin-left:0}
+}
+@media(max-width:740px){
+ [data-theme=helm] .layoutName strong,[data-theme=helm] .layoutActions [data-layout=save] svg{display:none}
+ [data-theme=helm] .layoutActions button{font-size:12px;gap:4px}
+ #layoutGuide{gap:10px;font-size:11px;padding:0 8px}
+}
+@media(max-width:530px){
+ #layoutGuide>span:nth-child(2){display:none}
+ [data-theme=helm] .layoutActions{width:100%;justify-content:space-between;flex-wrap:wrap}
+ [data-theme=helm] .layoutActions button{padding:4px!important}
+}
+
+[data-theme=helm] #chart.layoutEditing #rail .fieldPanel.nearPanel>h2:first-child{display:none}

@@ -11,7 +11,7 @@ const {serve,position}=require('./server.cjs');
 const server=serve(),base='http://127.0.0.1:'+process.env.WATCH_PORT;
 async function run(){
  await once(server,'listening');
- for(const resource of ['/feedback-model.js','/feedback.js','/feedback.css','/hotkey.js']){
+ for(const resource of ['/feedback-model.js','/report-model.js','/feedback.js','/feedback.css','/hotkey.js']){
   const res=await fetch(base+resource);assert.equal(res.status,200);assert.ok((await res.text()).length>100);
  }
  const badge=await fetch(base+'/mark.svg');
@@ -21,7 +21,7 @@ async function run(){
  const page=await (await fetch(base+'/')).text();
  assert.match(page,/<link rel="icon" href="mark\.svg"/);
  assert.match(page,/<img src="mark\.svg"/);
- for(const resource of ['/ship.svg','/style.css','/chart.js','/ports.js','/app.js','/helm.js','/dashboard.js','/cargo.js','/cargo.css','/deck.js','/deck.css','/layout-grid.js','/layout.js','/layout.css','/layout-panels.css','/release.js','/updates.js','/updates.css']){
+ for(const resource of [...['item-icons.js','item-icons.css','chart-skin.js','instruments.js','field.js','onboard.js','dark-helm.css','instruments.css','field.css','onboard.css'].map(name=>'/'+name),'/ship.svg','/style.css','/chart.js','/ports.js','/app.js','/helm.js','/dashboard.js','/cargo.js','/cargo.css','/deck.js','/deck.css','/layout-grid.js','/layout.js','/layout.css','/layout-panels.css','/release.js','/updates.js','/updates.css']){
   const res=await fetch(base+resource);assert.equal(res.status,200);assert.ok((await res.text()).length>100);
  }
  assert.equal((await fetch(base+'/settings.json')).status,404);

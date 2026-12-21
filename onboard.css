@@ -1,0 +1,167 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* The map and the box locator may be resized independently. */
+#rail :is(.locatorPanel,.obStorage){
+ --ob-orange:#ff950d;
+ display:flex;flex-direction:column;height:100%;min-width:0;
+ container-type:inline-size;
+}
+#rail :is(.locatorPanel,.obStorage)>.between{flex:none;gap:8px}
+#chart #rail :is(.locatorPanel,.obStorage) h2{
+ display:flex;align-items:center;gap:9px;white-space:nowrap;
+ font-size:clamp(16px,5.15cqw,24px);font-weight:650;line-height:1.22;
+}
+#chart #rail :is(.locatorPanel,.obStorage) .sectionlink{font-size:clamp(12px,3.45cqw,16px)}
+#rail :is(.locatorPanel,.obStorage) h2 svg,
+#rail .obHeading svg{width:1.16em;height:1.16em;color:var(--ob-orange)}
+#rail .obStorage h2 svg{color:var(--white)}
+#rail .obStorage .sourceTag{
+ margin:0 0 0 auto;font:600 clamp(10px,3.1cqw,14px) var(--sans);letter-spacing:.05em;text-align:right;
+}
+#rail .obStorage .mint:before{
+ content:"";display:inline-block;background:currentColor;width:.6em;height:.6em;
+ border-radius:50%;margin-right:.5em;vertical-align:1px;
+}
+#rail .obPlot{
+ flex:1;position:relative;min-height:230px;margin:8px 0;
+ background:radial-gradient(ellipse closest-side,#05698830,transparent);
+}
+#rail .obPlot::before{
+ content:"";position:absolute;inset:0;
+ background-image:linear-gradient(#51c6eb17 1px,transparent 1px),linear-gradient(90deg,#51c6eb17 1px,transparent 1px);
+ background-size:24px 24px;background-position:center;
+ mask-image:radial-gradient(ellipse 68% 64%,#000 25%,transparent 98%);
+}
+#rail .obPlan{position:absolute;inset:0;width:100%;height:100%;display:block}
+.obPlan .obLabels{fill:#deeef2;font:650 15px var(--sans);letter-spacing:1.5px}
+.obPlan .obBoxes{stroke:#85acbd;fill:#103241;stroke-width:1.55}
+.obPlan .obBoxes g{cursor:pointer}
+.obPlan .obBoxes .obMatch{stroke:#56f4cd;stroke-width:2.4;fill:#075251;filter:drop-shadow(0 0 3px #17bca770)}
+.obPlan [data-ob-detail]{cursor:pointer}
+.obPlan .obBoxes g:hover{stroke:white;fill:#286672}
+.obPlan .obPointer{pointer-events:none}
+.obPlan .obYou{fill:white;stroke:#031922;stroke-width:6;paint-order:stroke;letter-spacing:1px;font:700 13px var(--sans)}
+.obPlan .obTarget{filter:drop-shadow(0 0 7px #ffa21c99)}
+#rail .locatorPanel h2{flex:none}
+#rail .locatorPanel .sectionlink{margin-left:auto}
+#rail .locatorPanel .obFilter{
+ flex:0 1 auto;min-width:max-content;max-width:40%;border:1px solid #43707e;border-radius:16px;
+ padding:3px 9px;font-size:clamp(12px,3.5cqw,16px);background:#04161f;gap:7px;
+}
+#rail .locatorPanel .obFilter:has(span){min-width:6em}
+#rail .obFilter span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mint)}
+#rail .obFilter svg{flex:none;width:14px;height:14px}
+#rail .obFilter:hover{border-color:var(--mint)}
+#rail .obSummary{
+ padding:1px 0 5px;font-size:clamp(12px,3.6cqw,16px);color:#c1d9df;
+ font-variant-numeric:tabular-nums;
+}
+#rail .obDetails{
+ flex:none;display:flex;flex-direction:column;align-items:stretch;gap:5px;
+ padding-top:9px;border-top:1px solid var(--border);font-size:clamp(13px,4cqw,17px);
+ font-variant-numeric:tabular-nums;
+}
+#rail .obHeading{display:flex;justify-content:space-between;align-items:center;gap:6px}
+#rail .obHeading button{max-width:100%;font-size:1.15em;text-align:left}
+#rail .obHeading button svg{flex:none}
+#rail .obDetails strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#rail .obSource{color:var(--soft);font-size:clamp(11px,3cqw,13px);text-align:right;max-width:45%}
+#rail .obPreview,#rail .obPreview>span{display:flex;align-items:center;min-width:0;gap:5px}
+#rail .obPreview .itemIcon{width:1.6em;height:1.2em}
+#rail .obPreview>span+span{border-left:1px solid #43626d;padding-left:10px;margin-left:5px}
+#rail .obPreview>span>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#rail .obPreview b{font-weight:650;color:var(--mint)}
+#rail .obPreview button{color:var(--mint);font-size:.9em;flex:none;margin-left:auto}
+#rail .obLevel:empty{display:none}
+#rail .obLevel{border-top:1px solid var(--line);margin-top:3px;padding-top:4px}
+#rail .obLevel small{
+ display:block;font-size:clamp(10px,2.8cqw,13px);font-weight:600;color:#c9dee6;
+ letter-spacing:.12em;text-transform:uppercase;
+}
+#rail .obAxes{display:flex;margin-top:4px}
+#rail .obAxes span{
+ flex:1;min-width:0;text-align:center;color:#c3dce5;
+ font-size:clamp(11px,3.7cqw,16px);line-height:1.24;
+}
+#rail .obAxes span+span{border-left:1px solid #335461}
+#rail .obAxes b{display:block;color:var(--white);font-size:clamp(16px,6.5cqw,26px);line-height:1.12}
+#rail .obSearch{
+ display:flex;flex:none;align-items:center;gap:8px;margin:10px 0 4px;padding:0 10px;
+ background:#03141d91;border:1px solid #446372;border-radius:7px;color:#cfecf4;
+}
+#rail .obSearch:focus-within{border-color:var(--mint)}
+#rail .obSearch input{
+ flex:1;padding:7px 0;outline:0;color:var(--white);font-size:clamp(13px,4cqw,16px);
+}
+#rail .obStorage .shipTabs{margin:0 0 2px}
+#rail .obStorage .shipTabs button{padding:4px 0 6px}
+#chart #rail .obStorage #shipRows{
+ display:block;flex:1 1 auto;min-height:44px;max-height:none;
+ padding:0;overflow-y:auto;overscroll-behavior:auto;
+}
+#rail .obStorage #shipRows>p{padding-top:10px}
+#rail :is(.obItem,.obBox){
+ display:flex;align-items:center;gap:8px;width:100%;
+ border-bottom:1px solid var(--line);font-size:clamp(13px,4cqw,17px);
+}
+#rail :is(.obItem,.obBox) button,#rail .obItem{text-align:left;justify-content:start}
+#rail .obItem{padding:6px 5px;min-height:40px}
+#rail .obBox .itemIcon{width:28px;height:21px}
+#rail :is(.obItem,.obBox) span{flex:1;min-width:0}
+#rail :is(.obItem span,.obBox strong,.obBox small){
+ display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
+}
+#rail .obBox strong{font-weight:600}
+#rail .obBox small{color:var(--soft);font-size:12px}
+#rail :is(.obItem,.obBox) b{color:var(--mint);font-variant-numeric:tabular-nums;white-space:nowrap}
+#rail .obBox{gap:0;border-left:3px solid transparent}
+#rail .obBox [data-ob-box]{flex:1;min-height:44px;padding:6px 4px 6px 7px}
+#rail .obBox [data-locate-box]{flex:none;width:34px;align-self:stretch;color:var(--soft);justify-content:center}
+#rail .obBox [data-locate-box]:hover{color:var(--mint);background:#0b465c54}
+#rail .obItem:hover,#rail .obBox:hover{background:#14333e}
+#rail .obBox[data-selected=true]{
+ border-left-color:var(--ob-orange);border-radius:5px;
+ background:linear-gradient(105deg,#ff941c36,#ff941c09);box-shadow:inset 0 0 0 1px #f8ac385c;
+}
+#rail .obBox[data-selected=true] svg:not(.itemIcon){color:var(--ob-orange)}
+@container (max-width:340px){
+ #rail .obStorage>.between{flex-wrap:wrap}
+ #rail .obStorage h2 svg,#rail .obStorage .sectionlink svg{display:none}
+ #rail .obStorage .sourceTag{font-size:9px}
+ #rail .locatorPanel h2 svg,#rail .locatorPanel .sectionlink svg{display:none}
+ #rail .locatorPanel .obFilter{padding:2px 6px;gap:3px}
+ #rail .obHeading button{gap:4px;font-size:1.06em}
+ #rail .obPreview>span+span{padding-left:5px;margin-left:0}
+ #rail .obPreview:has(>span+span) .itemIcon{display:none}
+}
+@container panel (max-height:530px){
+ #rail .obPlot{margin:4px 0}
+ #rail .obDetails{gap:3px;padding-top:5px}
+ #rail .obLevel{margin-top:1px;padding-top:3px}
+ #rail .obAxes b{font-size:clamp(16px,5.5cqw,21px)}
+}
+@container panel (max-height:400px){
+ #chart.layoutOn #rail .layoutContent>.locatorPanel{padding-block:8px}
+ #rail .obPlot{min-height:210px}
+}
+@container panel (max-height:240px){
+ #chart.layoutOn #rail .layoutContent>.obStorage{padding-block:8px}
+ #rail .obSearch{margin:5px 0 3px}
+ #rail .obSearch input{padding-block:4px}
+ #rail .obBox [data-ob-box]{min-height:36px;padding-block:3px}
+ #rail .obSummary{padding:0 0 2px}
+}
+/* Keep the box name, matching item and count together in short search panels. */
+@container panel (min-width:315px) and (max-height:190px){
+ #chart.layoutOn #rail .layoutContent>.obStorage{padding-block:6px}
+ #rail .obSummary~.obBox [data-ob-box]{min-height:25px;padding-block:2px}
+ #rail .obSummary~.obBox [data-ob-box]>span{display:flex;align-items:baseline;gap:8px}
+ #rail .obSummary~.obBox strong{max-width:68%;flex:none}
+}
+@container (max-width:270px){
+ #rail .locatorPanel>.between{flex-wrap:wrap}
+ #rail .locatorPanel .obFilter{max-width:100%}
+ #rail .locatorPanel .obFilter svg{display:none}
+ #rail .obBox [data-ob-box]>svg{display:none}
+ #rail .obStorage .sourceTag{order:1}
+ #rail .obStorage .sectionlink{margin-left:auto}
+}

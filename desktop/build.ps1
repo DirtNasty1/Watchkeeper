@@ -149,7 +149,7 @@ foreach($file in 'System.dll','System.Core.dll','System.Net.Http.dll','System.We
 }
 foreach($file in 'Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wpf.dll'){$arguments+="/reference:$output\$file"}
 foreach($file in 'chart.js','mark.svg','ship.svg','ports.js','style.css','helm.js','dashboard.js','cargo.js','cargo.css','deck.js','deck.css','layout-grid.js','layout.js','layout.css','layout-panels.css','release.js','updates.js','updates.css'){$arguments+="/resource:$work\$file,$file"}
-foreach($file in 'feedback-model.js','feedback.js','feedback.css','report-model.js','hotkey.js'){$arguments+="/resource:$work\$file,$file"}
+foreach($file in 'feedback-model.js','feedback.js','feedback.css','report-model.js','hotkey.js','item-icons.js','item-icons.css','chart-skin.js','dark-helm.css','field.css','field.js','instruments.css','instruments.js','onboard.css','onboard.js'){$arguments+="/resource:$work\$file,$file"}
 $arguments+="$PSScriptRoot\DashboardHotkey.cs"
 $arguments+="$PSScriptRoot\WindowPlacement.cs"
 $arguments+="$PSScriptRoot\CrashLog.cs"

@@ -19,6 +19,8 @@ $sourceFiles = @(
     'relay/test/dev-server.mjs','relay/test/fake.mjs','relay/test/test-relay.mjs',
     'hotkey.js','desktop/DashboardHotkey.cs','desktop/TestHotkey.cs','desktop/WindowPlacement.cs','desktop/CrashLog.cs','desktop/TestCrashLog.cs',
     'prepare-release.ps1','.github/workflows/release.yml','.github/workflows/verify-decoder.yml','RELEASES.md','release-notes.md',
+    'item-icons.js','item-icons.css','chart-skin.js','dark-helm.css','field.css','field.js','instruments.css','instruments.js','onboard.css','onboard.js',
+    'test-item-icons.cjs','test-field.cjs','test-instruments.cjs','test-onboard.cjs',
     'app.js','chart.js','helm.js','dashboard.js','cargo.js','ports.js','style.css','cargo.css','deck.js','deck.css',
     'layout-grid.js','layout.js','layout.css','layout-panels.css','test-layout-grid.cjs',
     'index.html','mark.svg','ship.svg','server.cjs','save.cjs','Start Watchkeeper.cmd',

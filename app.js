@@ -1,6 +1,10 @@
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const paths={
+ lock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
+ remove:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M7 12h10',
+ reset:'M4 11a8 8 0 1 1 1 6M4 4v7h7',
+ themes:'M10 3h4l.7 2.2 1.6.9 2.3-.5 2 3.4-1.6 1.8v2.4l1.6 1.8-2 3.4-2.3-.5-1.6.9L14 21h-4l-.7-2.2-1.6-.9-2.3.5-2-3.4L5 13.2v-2.4L3.4 9l2-3.4 2.3.5 1.6-.9ZM15.3 12a3.3 3.3 0 1 1-6.6 0 3.3 3.3 0 0 1 6.6 0Z',
  monitor:'M3 4h18v13H3zM12 17v4m-4 0h8',
  play:'M6 4.5v15l13-7.5Z',
  feedback:'M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2ZM7 9h10M7 13h6',
@@ -52,6 +56,28 @@ let readingNow=null,gameQuests=null,gameQKey='',discoveries=[],cargoPoint=null;
 let inventory=null,manifest=null,lastInventory,manifestKey='',panelView=null,storageRequest=null;
 let locator=null,inventoryPose=null;
 let viewMode=get('dashboard','auto');
+let theme=get('theme','helm')==='classic'?'classic':'helm';
+document.body.dataset.theme=theme;
+function themePicker(){
+ const choices=[
+  ['helm','Dark Helm','Wide sailing instruments, a deck plan and searchable inventory.'],
+  ['classic','Classic','The original map and sidebar with your earlier layouts.']
+ ];
+ modal('Dashboard theme',`<div class="themeChoices">${choices.map(([id,name,description])=>
+  `<button class="themeChoice" data-theme-choice="${id}" aria-pressed="${theme===id}">
+   <span class="themePreview" aria-hidden="true"><i></i><i></i><i></i></span>
+   <span><strong>${name}</strong><small>${description}</small></span>
+   ${theme===id?icon('check'):''}</button>`).join('')}</div>
+  <p>Each theme remembers its own layouts. Pins, notes and tracking settings are shared.</p>`);
+}
+function chooseTheme(id){
+ if(id!=='classic'&&id!=='helm'||layout.editing)return;
+ $('#dialog').close();
+ if(theme===id)return;
+ set('theme',id);theme=id;document.body.dataset.theme=theme;
+ layout.clear();$('#rail').scrollTop=0;render();
+ chart.resize();
+}
 function updateManifest(){
  const fresh=Dashboard.fresh(state?.inventory,live,Date.now());
  // Keep the closest available boat pose with the slow cargo sample.
@@ -174,6 +200,7 @@ function tankStatus(){
    notice.push(title)
   }
   if(fresh&&val>limits[k]*1.05)previousAlert[k]=false;
+  if(theme==='helm')return '';
   const badge=val==null?'Missing':grid?'Grid':fresh?(live.vessel[k+'Scope']==='vessel'?'Boat':'Main'):'Saved';
   return `<div class="reading">${meter(i?'battery':'drop',title,val==null?null:val/factor,max==null?null:max/factor,unit,low,badge)}
    ${low?`<button class="notice" data-action="${i?'alerts':'fuel'}">${icon('warn')}<span>${fresh?'Low':'Last save · Low'} ${title.toLowerCase()}</span><span style="margin-left:auto">${i?'Alerts':'Find fuel'}</span>${icon('arrow')}</button>`:''}</div>`
@@ -182,6 +209,7 @@ function tankStatus(){
   toast('Low '+notice.join(' and ').toLowerCase());
   if(limits.sound)audioAlert()
  }
+ if(theme==='helm'){instruments.update(instrumentState());return}
  const label=total===2?'Live':total===1?'Mixed':slot?'Last save':'No data';
  const html=`<div class="between tankhead"><h2>Vessel status</h2><span class="eyebrow ${total===2?'mint':''}">${label}</span><button class="sectionlink" data-action="alerts" title="Set low resource alerts">${icon('bell')} Alerts</button></div><img class="hero" src="ship.svg" alt="">${meters}${!slot&&!total?`<button class="secondary gap" data-action="sync">${icon('signal')}Check connection</button>`:''}`;
  const panel=$('#tanks');
@@ -261,7 +289,7 @@ function rebuild(){
  // Names and coordinates change between saves. Resolve both the preview and
  // the active route by inventory ID, including on first load after restart.
  const boxes=inventory?.boxes;
- const byId=id=>cargoMarker(boxes?.find(b=>b.id===id));
+ const byId=id=>cargoMarker(boxById(id));
  if(cargoPoint){
   const old=cargoPoint;
   cargoPoint=byId(old.boxId);
@@ -271,9 +299,10 @@ function rebuild(){
  if(book.cargoId){
   const tracked=byId(book.cargoId);
   if(tracked&&tracked.boxId!==cargoPoint?.boxId)ports.push(tracked);
-  if(Array.isArray(boxes)&&(!tracked||book.target!==tracked.name)){
+  if(Array.isArray(boxes)&&(!tracked||book.target!==tracked.name||book.cargoId!==tracked.boxId)){
    book.target=tracked?.name||'';
-   if(!tracked)delete book.cargoId;
+   if(tracked)book.cargoId=tracked.boxId;
+   else delete book.cargoId;
    persist();
   }
  }
@@ -285,6 +314,7 @@ function rebuild(){
  active=journal.filter(isActive).sort((a,b)=>meters(destination(a))-meters(destination(b)));
  $('#count').textContent=active.length||'';
 }
+const instruments=makeInstruments({icon,esc,lengthText,degrees});
 const chart=makeChart({
  steer:offset=>{if(steerIcon)steerIcon.style.transform='rotate('+(steerAngle+offset)+'deg)'},
  close:closePop,pinning:()=>adding,pin:pinForm,blank:()=>{if(selection||detail)overview()},
@@ -351,13 +381,14 @@ function hud(){
  steering(t,p);
  if(tab==='storage')Cargo.updatePosition(p);
  const vessel=b&&Number.isFinite(live?.vessel?.yaw)?{...b,yaw:live.vessel.yaw}:b;
- chart.set({sampleAt:live?.at,session:live?.session,fast:!!live?.seq,player:player(),boat:vessel,navigation:p,driving:mode,runner,target:t,ports,selected:selection,active:new Set(active.map(q=>destination(q)?.name)),trail,marks:book.marks,options,hide,cells:data?.cells});
+ chart.set({theme,explore:theme==='helm'&&panelView?.name==='explore',speed:readingNow?.smooth,sampleAt:live?.at,session:live?.session,fast:!!live?.seq,player:player(),boat:vessel,navigation:p,driving:mode,runner,target:t,ports,selected:selection,active:new Set(active.map(q=>destination(q)?.name)),trail,marks:book.marks,options,hide,cells:data?.cells});
+ if(theme==='helm'&&tab==='chart'&&!layout.editing)onboard.tick(shipState());
  const back=$('#boatLocation');
  if(back&&p&&b){
   back.textContent=across(b,player())?'Via gate':lengthText(meters(b,player()))+' · '+bearing(b,player());
  }
  $$('[data-dist]').forEach(n=>n.textContent=distance(site(n.dataset.dist)));
- $$('[data-bearing]').forEach(n=>n.textContent=bearing(site(n.dataset.bearing)));
+ $$('[data-bearing]:not(.wkHomeArrow)').forEach(n=>n.textContent=bearing(site(n.dataset.bearing)));
 }
 function render(){
  const overviewMode=tab==='chart'&&!selection&&!detail&&panelView&&!layout.editing?panelView.name:'';
@@ -399,7 +430,13 @@ function navInfo(p){
 }
 let shipPage='items';
 const dashNames={sailing:'Sailing',aboard:'Aboard',explore:'Explore'};
-const layout=makeLayouts({$,get,icon,notify:toast,render,header:viewHeader,names:dashNames,redrawMap:()=>chart.redrawNow?.()});
+const field=makeField({icon,esc,distTag,questRow});
+const onboard=makeOnboard({icon,esc,openDeck:focusBox});
+const shipState=()=>({inventory,data,live,manifest,inventoryPose,shipPage});
+const instrumentState=()=>({readingNow,nav:navigation(),player:player(),boat:boat(),target:target(),live,data,limits,navMode});
+field.bind();
+onboard.bind(()=>{rail();tankStatus()});
+const layout=makeLayouts({$,get,icon,theme:()=>theme,hasPins:()=>active.some(q=>pinned.has(q.id)),notify:toast,render,header:viewHeader,names:dashNames,redrawMap:()=>chart.redrawNow?.()});
 function viewHeader(mode){
  const basis=panelView?.basis||'Auto';
  return `<div class="dashView"><div class="between"><h2>${icon(mode==='sailing'?'compass':mode==='aboard'?'boat':'pin')}${dashNames[mode]}</h2>
@@ -407,7 +444,7 @@ function viewHeader(mode){
  <div class="dashButtons" role="group" aria-label="Dashboard view">${Object.entries({auto:'Auto',...dashNames}).map(([key,name])=>`<button data-dashboard="${key}" aria-pressed="${viewMode===key}">${name}</button>`).join('')}</div></div>`
 }
 function tallyLine(items){
- return items.map(item=>`<div class="stockLine"><span>${esc(item.name)}</span><b>${item.count.toLocaleString('en-US')}</b></div>`).join('');
+ return items.map(item=>`<div class="stockLine">${ItemIcons.render(item.name)}<span>${esc(item.name)}</span><b>${item.count.toLocaleString('en-US')}</b></div>`).join('');
 }
 function capacityLine(pack){
  const {label,pct}=Dashboard.capacity(pack);
@@ -445,21 +482,26 @@ function exploration(){
 let nearbyOrigin=null;
 function nearby(){
  nearbyOrigin=navigation();
- if(!nearbyOrigin)return '';
+ if(!nearbyOrigin)return theme==='helm'?field.nearby({}):'';
  const local=fixed.filter(p=>!across(p)&&!hide.has(p.cat)&&!['Node','Gyro'].includes(p.cat)).sort((a,b)=>meters(a)-meters(b)).slice(0,3);
+ if(theme==='helm')return field.nearby({local});
  if(!navigation()||!local.length)return '';
  return `<div class="panel nearPanel"><h3>Nearby locations</h3>${local.map(p=>`<button class="between" data-place="${esc(p.name)}"><span>${esc(p.name)}</span>${distTag(p)}</button>`).join('')}</div>`;
 }
+function voyagePanel(){return `<div class="panel voyagePanel"><div class="between"><h3>Voyage record</h3><button class="sectionlink" data-tab="book">Logbook ${icon('arrow')}</button></div><div class="between gap">${reading('Level',data?.level??'—')}${reading('Security',data?.security??'—')}${reading('Play time',playtime())}</div></div>`;}
 function rail(){
  if(layout.locked)return;
  const r=$('#rail'),t=target(),q=journal.find(j=>j.name===detail),p=site(selection);
  const mode=layout.editing||panelView?.name||'sailing';
- const main=$('#chart'),custom=!q&&!p&&layout.enabled(mode);
+ const main=$('#chart'),helm=theme==='helm';
+ const custom=!q&&!p&&(layout.enabled(mode)||helm&&(!!live||!waitingForSave()));
+ main.classList.toggle('helmInstruments',helm&&custom&&layout.has(mode,'gauges'));
+ main.classList.toggle('helmGuidance',helm&&custom&&layout.has(mode,'route'));
  if(!custom)layout.clear();
  main.classList.toggle('onShip',!custom&&mode==='aboard'&&!q&&!p);
  main.classList.toggle('exploring',!custom&&mode==='explore'&&!q&&!p);
  const scrolls=['#packRows','#shipRows'].map(id=>[id,$(id)?.scrollTop||0]);
- const prev=r.scrollTop,focus=document.activeElement,a=focus?.selectionStart,z=focus?.selectionEnd,wasNote=focus?.id==='note';
+ const prev=r.scrollTop,focus=document.activeElement,a=focus?.selectionStart,z=focus?.selectionEnd,input=['note','packSearch','shipSearch','packSort'].includes(focus?.id)?focus.id:'';
  if(q||p){
   const name=q?.name||p.name,mark=book.marks[name]||{};
   const note=q?book.qnotes[name]:mark.note;
@@ -479,14 +521,24 @@ function rail(){
    <h3 class="gap2">Notes</h3><textarea id="note" maxlength="3000" placeholder="Leave yourself a reminder…" class="gap0">${esc(note)}</textarea><div class="sm dim gap0">Saved locally as you type</div>
    ${p?.cat==='Pin'?'<button class="secondary gap" data-action="removePin">Delete pin</button>':''}
    ${!q?active.filter(j=>destination(j)===p).map(questRow).join(''):''}</div>`;
+ }else if(helm&&custom){
+  const s=instrumentState(),ship=shipState();
+  layout.attach(mode,{
+   gauges:()=>instruments.gauges(s),tanks:()=>instruments.tanks(s),
+   return:()=>instruments.home(s),route:()=>instruments.course(s),
+   locator:()=>onboard.locator(ship),ship:()=>onboard.storage(ship),
+   pack:()=>field.pack({inventory}),nearby,
+   quests:()=>field.quests({active,pinned,trackedId:active.find(j=>t&&destination(j)===t)?.id,showPinned:layout.has(mode,'pinned')}),
+   pinned:()=>pinnedPanel()||'<div class="panel"><h3>Pinned quests</h3><p class="gap0">Open a quest and choose Pin to chart.</p></div>',
+   voyage:voyagePanel
+  });
  }else{
-
   const routeHTML=t?`<div class="panel coursePanel"><div class="between"><span class="eyebrow gold">Course set</span><button class="sm dim" data-track="${esc(t.name)}">Clear ${icon('close')}</button></div><button class="gap0" data-place="${esc(t.name)}"><h2>${esc(t.name)}</h2></button><div class="row gap0 gold">${distTag(t)} · <span class="mono" data-bearing="${esc(t.name)}">${bearing(t)}</span></div></div>`:'';
   const showPinned=!custom||layout.has(mode,'pinned');
   const activeQuestsHTML=`<div class="panel activePanel"><div class="between"><h2>Active quests</h2><button class="sectionlink" data-tab="quests">View all ${icon('arrow')}</button></div>
    <div class="gap0">${active.filter(q=>!showPinned||!pinned.has(q.id)).map(q=>questRow(q,custom||mode==='explore')).join('')||(active.length?'All quests pinned.':'<p class="gap">No active quests found. Open Quests to browse the guides.</p>')}</div></div>
    `;
-  const voyageHTML=`<div class="panel voyagePanel"><div class="between"><h3>Voyage record</h3><button class="sectionlink" data-tab="book">Logbook ${icon('arrow')}</button></div><div class="between gap">${reading('Level',data?.level??'—')}${reading('Security',data?.security??'—')}${reading('Play time',playtime())}</div></div>`;
+  const voyageHTML=voyagePanel();
   const tanksHTML='<div class="panel" id="tanks"></div>';
   if(!custom&&!live&&waitingForSave()){
    r.innerHTML=viewHeader(mode)+`<div class="panel">
@@ -509,7 +561,10 @@ function rail(){
    `<div class="exploreGrid"><div class="exploreNav">${exploration()}${routeHTML}${nearby()}${tanksHTML}${voyageHTML}</div><div class="explorePack">${packPanel()}${pinnedPanel()}${activeQuestsHTML}</div></div>`:
    routeHTML+(mode==='aboard'?packPanel()+shipPanel():'')+tanksHTML+pinnedPanel()+(mode==='sailing'?nearby():'')+activeQuestsHTML+voyageHTML);
  }
- if(wasNote&&$('#note')){$('#note').focus({preventScroll:true});$('#note').setSelectionRange(a,z)}
+ if(input){
+  const next=$('#'+input);
+  if(next){next.focus({preventScroll:true});next.setSelectionRange?.(a,z)}
+ }
  for(const [id,top] of scrolls)if($(id))$(id).scrollTop=top;
  r.scrollTop=prev;
 }
@@ -601,6 +656,7 @@ const feedback=makeFeedback({$,modal,icon,context:()=>WatchkeeperReport.context(
 const dashboardKey=makeDashboardHotkey({$,modal,icon,get,set,toast});
 $('#dialog').oncancel=e=>{if(updates.installing)e.preventDefault()};
 const actions={
+ themes:themePicker,chooseCourse:()=>{$('#search').focus();results()},
  singleMonitor:dashboardKey.open,saveDashboardKey:dashboardKey.save,
  launchGame,
  feedback,
@@ -612,7 +668,7 @@ const actions={
  eraseConfirm:()=>{trail=[];dirtyHistory=true;flushTrail();$('#dialog').close();render()},
  full:async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{toast('Use F11 to change full screen mode.')}},sync:syncModal,close:()=>{if(!updates.installing)$('#dialog').close()},
  rescan:async()=>{cooldown=0;lastTag='';await poll();syncModal()},
- help:()=>modal('Chart controls',`<div class="commands gap2"><kbd>Drag</kbd>Pan the chart<kbd>Scroll</kbd>Zoom at the cursor<kbd>Right-click</kbd>Add a custom pin<kbd>/</kbd>Find a place or grid coordinate<kbd>F</kbd>Toggle player follow<kbd>Esc</kbd>Back to overview</div><hr><p>The Auto dashboard follows your activity. Aboard shows your backpack and ship storage when you leave the helm. Explore shows the way back to your boat. When deck contact is unknown, Watchkeeper estimates it from your position. Pick any view to keep it open.</p><p class="gap">Edit layout customizes the current view. Drag panels to move them or drag their bottom corners to resize. Arrow keys move the focused panel. Shift + arrows resize it. Use Panels to choose which ones appear. Reset then Save layout restores the original view.</p><p class="gap">Use the Player, Boat or 8×8 button to change navigation mode, rotate the chart and manage travel history. Auto uses the helm state when available, then estimates from movement. Heading follows the bow while steering. Course indicates movement when rotation is unavailable. Boat speed is in knots. The Surface Runner uses km/h. With an older live tracking mod, choose 8×8 manually while driving and return to Auto when you get out. ETA assumes a steady speed. Bearings are clockwise from north. Routes show straight-line distance, with approximate destinations. The shaded area comes from the explored grid in your save.</p><p class="gap">Select Alerts to change thresholds. Grid readings include connected storage. Boat readings come directly from the vessel. A saved reading covers the main tank or battery only. Pin a quest from its details to keep it on the chart.</p><p class="gap">Unofficial companion for The Last Caretaker. <a target="_blank" rel="noopener" href="https://thelastcaretakergame.org/guides/map-locations">Community location reference</a></p>`),
+ help:()=>modal('Chart controls',`<div class="commands gap2"><kbd>Drag</kbd>Pan the chart<kbd>Scroll</kbd>Zoom at the cursor<kbd>Right-click</kbd>Add a custom pin<kbd>/</kbd>Find a place or grid coordinate<kbd>F</kbd>Toggle player follow<kbd>Esc</kbd>Back to overview</div><hr><p>The Auto dashboard follows your activity. Aboard shows your backpack and ship storage when you leave the helm. Explore shows the way back to your boat. When deck contact is unknown, Watchkeeper estimates it from your position. Pick any view to keep it open.</p><p class="gap">Use the gear at the top right to switch between Dark Helm and Classic. The ocean contours in Dark Helm are decorative. The Aboard deck plan shows approximate locations relative to the ship. Search ship storage or select a box to highlight it. Choose Clear in Box locator to remove the search and all highlights.</p><p class="gap">Edit layout customizes the current view. Drag panels to move them or drag their bottom corners to resize. Arrow keys move the focused panel. Shift + arrows resize it. Use Panels to choose which ones appear. Reset then Save layout restores the original view.</p><p class="gap">Use the Player, Boat or 8×8 button to change navigation mode, rotate the chart and manage travel history. Auto uses the helm state when available, then estimates from movement. Heading follows the bow while steering. Course indicates movement when rotation is unavailable. Boat speed is in knots. The Surface Runner uses km/h. With an older live tracking mod, choose 8×8 manually while driving and return to Auto when you get out. ETA assumes a steady speed. Bearings are clockwise from north. Routes show straight-line distance, with approximate destinations. The shaded area comes from the explored grid in your save.</p><p class="gap">Select Alerts to change thresholds. Grid readings include connected storage. Boat readings come directly from the vessel. A saved reading covers the main tank or battery only. Pin a quest from its details to keep it on the chart.</p><p class="gap">Unofficial companion for The Last Caretaker. <a target="_blank" rel="noopener" href="https://thelastcaretakergame.org/guides/map-locations">Community location reference</a></p>`),
  back:overview,zoomIn:()=>chart.zoomAt(1.45),zoomOut:()=>chart.zoomAt(1/1.45),fit:()=>chart.fit(),
  follow:()=>player()?chart.toggle():toast('Waiting for a player position'),locate:()=>chart.center(site(selection),Math.max(chart.view().zoom,18)),
  sea:()=>popup==='sea'?closePop():pop('sea','<button class="result" data-action="openSea">Open Sea</button><button class="result" data-action="ice">Frozen Sea</button>'),
@@ -642,6 +698,7 @@ document.addEventListener('click',e=>{
   else if(!d.handle)toast('Save or cancel the layout before switching views.');
   return;
  }
+ if(d.themeChoice){chooseTheme(d.themeChoice);return}
  if(d.stow){
   shipPage=d.stow;rail();tankStatus();
   if($('#shipRows'))$('#shipRows').scrollTop=0;
@@ -787,11 +844,11 @@ async function poll(){
   try{
    const cargoChanged=updateManifest(),changes=ingest(),p=navigation();
    const overviewOpen=tab==='chart'&&!selection&&!detail;
-   const customized=layout.enabled(panelView.name);
+   const customized=theme==='helm'||layout.enabled(panelView.name);
    const refreshNearby=overviewOpen&&(customized?layout.has(panelView.name,'nearby'):panelView.name!=='aboard')&&p&&
     (!nearbyOrigin||across(p,nearbyOrigin)||meters(p,nearbyOrigin)>=20);
    const refreshStorage=cargoChanged&&(tab==='storage'||tab==='chart'&&
-    (overviewOpen&&(panelView.name!=='sailing'||customized)||cargoPoint||book.cargoId));
+    (overviewOpen&&(customized?['ship','locator','pack'].some(id=>layout.has(panelView.name,id)):panelView.name!=='sailing')||cargoPoint||book.cargoId));
    const firstSaveChanged=wasWaiting!==waitingForSave(),signalChanged=!!wasLive!==!!live;
    if(changes||full||firstSaveChanged||signalChanged||refreshNearby||refreshStorage){
     const focus=document.activeElement,search=focus?.id===tab+'Search',a=focus?.selectionStart;

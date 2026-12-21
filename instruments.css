@@ -1,0 +1,239 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Each instrument sizes against its own tile, including in stored layouts. */
+.wkInstrument {
+ --wkAmber:#ff960f;
+ --wkDigits:"Bahnschrift","Segoe UI Variable Display","Segoe UI",sans-serif;
+ font-variant-numeric:tabular-nums;
+ color:var(--white);
+}
+#chart.layoutOn #rail .layoutContent>.panel.wkInstrument{
+ height:100%;min-width:0;
+ padding:clamp(7px,5cqh,19px) clamp(10px,4.5cqw,28px);
+}
+.wkInstrument .wkLegend{
+ color:var(--wkAmber);
+ font:700 clamp(12px,min(4.2cqw,11cqh),19px)/1.12 var(--wkDigits);
+ text-transform:uppercase;letter-spacing:.1em;
+}
+.wkGauges button{
+ display:flex;width:100%;height:100%;justify-content:center;align-items:center;
+ gap:5%;color:inherit;
+}
+.wkGauges .wkDial{
+ width:47.5%;height:100%;max-height:345px;
+ overflow:visible;filter:drop-shadow(0 2px 3px #0008);
+}
+.wkDial text{
+ fill:currentColor;stroke:none;
+ font:650 17px var(--wkDigits);
+}
+.wkDial .wkNums text{font-size:14px}
+.wkDial .wkIntercardinal text{font-size:10px;fill:#b0e4e8}
+.wkDial .wkRead{font-weight:800;font-size:39px;letter-spacing:-.025em;fill:#a6fff1;text-shadow:0 0 7px #389b964d}
+.wkDial .wkHeading{font-size:33px;fill:#fff}
+.wkDial .wkRate[data-wide=true]{font-size:32px}
+.wkDial .wkUnit{font-weight:500;font-size:17px;fill:#a6fff1}
+.wkDial .wkCaption{font:500 13.5px var(--wkDigits);letter-spacing:.12em;text-transform:uppercase}
+.wkDial .wkPointer{transform-origin:100px 100px}
+.wkDial .wkNeedle{fill:#ffbe53;filter:drop-shadow(0 0 2px #ff9100)}
+.wkDial .wkBearing{fill:#55f5e4;filter:drop-shadow(0 0 2px #00beab)}
+.wkDial .wkTarget{stroke:var(--wkAmber);stroke-width:2.5;fill:#0b2637}
+.wkDial .wkCorrection{stroke:var(--wkAmber);stroke-width:2.5}
+.wkDial .wkArc{stroke:var(--wkAmber);stroke-dasharray:100;filter:drop-shadow(0 0 3px #ff8212aa)}
+@media(prefers-reduced-motion:no-preference){
+ .wkDial .wkPointer:not(.wkCorrection){transition:transform .12s linear}
+ .wkDial .wkArc{transition:stroke-dashoffset .12s linear}
+}
+
+.wkCourse,.wkReturn{
+ display:flex;flex-direction:column;justify-content:safe center;
+ gap:clamp(5px,5cqh,17px);text-align:left;
+}
+.wkCourseHead{display:flex;align-items:center;justify-content:space-between}
+.wkCourseHead button{font-size:clamp(12px,3.5cqw,15px);color:var(--soft);gap:3px}
+.wkCourseBody,.wkReturnBody{display:flex;justify-content:flex-start;text-align:left;gap:4cqw}
+.wkCourse{gap:clamp(4px,3.3cqh,12px)}
+.wkCourseBody{flex-direction:column;align-items:stretch;gap:clamp(4px,5.2cqh,18px)}
+.wkCommand{display:flex;align-items:center;gap:4cqw}
+.wkInstruction{display:grid;min-width:0;gap:clamp(3px,2.4cqh,12px)}
+.wkInstruction strong,.wkReturnBody strong{
+ font:750 clamp(20px,min(11cqw,21cqh),76px)/1.06 var(--wkDigits);
+ letter-spacing:-.03em;white-space:nowrap;
+}
+.wkInstruction strong.wkLong{font-size:clamp(16px,min(8.4cqw,20cqh),62px)}
+.wkInstruction b{
+ white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+ font-size:clamp(13px,min(4.3cqw,9cqh),25px);line-height:1.15;
+}
+.wkInstruction>span{font:550 clamp(12px,3.9cqw,20px)/1.16 var(--wkDigits);color:#cbdee5}
+.wkSign{flex:none;color:var(--wkAmber);display:grid;place-items:center}
+.wkSign svg{width:clamp(32px,min(17cqw,39cqh),105px);height:auto}
+.wkAway{display:flex;align-items:center;gap:.35em;color:#ffc462;font-size:clamp(11px,3.3cqw,18px)}
+.wkAway svg{width:1.05em;height:1.05em}
+.wkStats{
+ display:grid;grid-template-columns:1fr 1fr 1.23fr 1fr;
+ padding-top:clamp(4px,5.3cqh,19px);border-top:1px solid #357b80;
+}
+.wkStats>span{
+ color:#cbdee5;text-align:center;text-transform:uppercase;
+ letter-spacing:.045em;font:600 clamp(10px,min(3cqw,6.3cqh),16px)/1.05 var(--wkDigits);
+}
+.wkStats>span+span{border-left:1px solid #426472}
+.wkStats b{
+ display:block;margin-top:clamp(2px,1.8cqh,6px);color:var(--white);
+ text-transform:none;letter-spacing:-.015em;white-space:nowrap;
+ font:700 clamp(13px,min(6.4cqw,13cqh),39px)/1.02 var(--wkDigits);
+}
+.wkStats>span:nth-child(1) b{color:var(--mint)}
+.wkStats>span:nth-child(2) b{color:var(--wkAmber)}
+.wkHomeArrow,.wkHomeRose{transform-origin:100px 100px}
+.wkReturnBody{gap:clamp(5px,4cqw,25px);height:100%;width:100%}
+.wkHomeData{display:grid;gap:clamp(1px,3cqh,9px);color:#d8ecf2;font-size:clamp(12px,min(3.4cqw,11cqh),18px);line-height:1.1}
+.wkHomeData .wkLegend{font-size:clamp(11px,min(3.8cqw,11cqh),19px);white-space:nowrap}
+.wkHomeData strong{font-size:clamp(18px,min(8.2cqw,27cqh),52px);color:var(--white)}
+.wkHomeDial{
+ display:grid;place-items:center;height:100%;flex:0 1 auto;min-width:0;color:var(--wkAmber);
+ width:min(34cqw,89cqh,232px);
+}
+.wkHomeDial svg{width:100%;height:100%}
+.wkHomeDial .wkCompass text{font-size:19px;fill:var(--white)}
+.wkHomeCue{display:flex;align-items:center;gap:.4em}
+.wkHomeCue svg{width:1em;height:1em;color:var(--wkAmber)}
+.wkAzimuth{border-top:1px solid #365760;padding-top:3cqh}
+.wkAzimuth b{margin-left:.35em;color:var(--white)}
+.wkBoth{
+ align-self:flex-end;margin-left:auto;border-radius:6px;border:1px solid #638795;
+ padding:clamp(3px,5cqh,10px) clamp(5px,2cqw,14px);
+ white-space:nowrap;font-size:clamp(12px,3.5cqw,18px)
+}
+#chart.layoutEditing .wkReturn :is(.wkLegend,.wkBoth){display:none}
+/* On tall panels, the action fits below the bearing without crowding the compass. */
+@container panel (min-height:230px) and (max-aspect-ratio:2/1) and (max-width:540px){
+ .wkReturnBody{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:center;
+  row-gap:clamp(8px,4cqh,16px);
+ }
+ .wkHomeDial{grid-row:1 / span 2;width:min(100%,65cqh,232px);height:auto;aspect-ratio:1;justify-self:center}
+ .wkBoth{margin:0;justify-self:start}
+}
+@container panel (max-height:145px){
+ .wkCourse{gap:3px}
+ .wkCourseBody{gap:3px}
+ .wkStats{padding-top:3px}
+ .wkCourse .wkInstruction{gap:2px}
+ .wkInstruction b{font-size:clamp(13px,11cqh,16px)}
+ .wkInstruction>span{font-size:clamp(12px,10cqh,15px)}
+}
+@container panel (max-height:112px) and (min-width:360px){
+ .wkInstruction{grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:10px}
+ .wkInstruction>span{font-size:12px}
+}
+@container panel (max-height:120px){
+ .wkCourse .wkLegend,.wkReturn .wkLegend{font-size:11px}
+ .wkCommand .wkSign svg{width:24px}
+ .wkCourseHead button svg{display:none}
+ .wkStats>span{font-size:10px}
+ .wkStats b{font-size:14px}
+ .wkInstruction b{font-size:12px}
+ .wkReturn{gap:3px}
+ .wkHomeData{gap:1px}
+ .wkAzimuth{border:none;padding-top:0}
+ .wkHomeData strong{font-size:clamp(17px,22cqh,26px)}
+}
+@container panel (max-height:90px){
+ #chart.layoutOn #rail .layoutContent>.panel.wkReturn{padding-block:4px}
+ .wkHomeData .wkLegend{font-size:10px;letter-spacing:.04em}
+ .wkHomeData{font-size:11px}
+}
+@container panel (max-height:104px) and (max-width:359px){
+ .wkInstruction b{display:none}
+}
+@container panel (max-width:355px){
+ .wkDial .wkCaption{font-size:16px;letter-spacing:.04em}
+ .wkDial .wkNums text{font-size:16px}
+ .wkDial .wkUnit{font-size:19px}
+ .wkDial .wkIntercardinal{display:none}
+ .wkStats>span{letter-spacing:0;font-size:10px}
+ .wkStats b{font-size:clamp(13px,min(5.7cqw,13cqh),18px)}
+ .wkReturn .wkLegend{font-size:11px;letter-spacing:.04em}
+ .wkReturnBody{gap:2.1cqw}
+ .wkBoth{padding:4px;font-size:11px}
+}
+@container panel (max-width:330px){
+ .wkBoth{display:none}
+}
+
+/* Keep actions accessible in compact panels. The ship yields space to low
+   resource warnings and the sync action before a reading ever scrolls. */
+#chart.layoutOn #rail .layoutContent>.panel.wkTanks{display:flex;flex-direction:column;justify-content:safe center}
+.wkTanks .wkTankHead{display:flex;align-items:center;gap:2.3cqw}
+#chart.layoutOn .layoutContent .wkTankHead h2{font-size:clamp(15px,5cqw,24px)}
+.wkTankHead>span{
+ color:var(--soft);font:600 clamp(10px,2.8cqw,13px) var(--wkDigits);
+ letter-spacing:.06em;text-transform:uppercase;
+}
+.wkTankHead .wkLive{display:flex;align-items:center;gap:.5em;color:#b8fff4}
+.wkLive::before{content:"";width:.58em;height:.58em;border-radius:50%;background:var(--mint);box-shadow:0 0 6px #57ffdba6}
+.wkTankHead button,.wkConnect{color:var(--mint);font-size:clamp(12px,3.4cqw,16px);gap:5px}
+.wkTankHead button{margin-left:auto}
+.wkConnect{padding-top:6px}
+.wkTankHead button svg,.wkConnect svg{width:1.1em;height:1.1em}
+.wkTanks .wkProfile{
+ display:block;width:100%;height:auto;flex:1 1 auto;min-height:0;max-height:220px;
+ color:#a1e2eb;margin-block:clamp(2px,1.6cqh,10px);filter:drop-shadow(0 2px 3px #018b923d);
+}
+.wkLevel{
+ display:grid;grid-template-columns:1.2em 17% 20% 11% minmax(0,1fr);align-items:center;
+ gap:1.45cqw;min-height:clamp(25px,min(10cqw,15cqh),48px);
+ font:540 clamp(13px,min(4.4cqw,8.4cqh),23px) var(--wkDigits);
+}
+.wkLevel:not(:last-child){border-bottom:1px solid #294854}
+.wkLevel svg{width:1.18em;height:1.18em}
+.wkLevel small{
+ display:block;color:var(--soft);font:500 clamp(10px,2.45cqw,13px)/1 var(--wkDigits);
+}
+.wkLevel b{font-weight:750;text-align:right}
+.wkAmount{white-space:nowrap;font-size:clamp(11px,3.2cqw,16px);text-align:right}
+.wkLevel .wkUnscaled{grid-column:3/-1;text-align:right;font-size:.83em}
+.wkBar{
+ height:clamp(8px,min(3.3cqw,5.5cqh),18px);background:#28424f;
+ mask-image:repeating-linear-gradient(to right,#000 0 calc(5% - 2px),transparent calc(5% - 2px) 5%);
+}
+.wkBar>span{display:block;height:100%;background:var(--mint)}
+.wkLow .wkBar>span{background:#ff753e}
+.wkLow,.wkLowLink{color:#ff985e}
+.wkLowLink{
+ font-size:clamp(12px,3.4cqw,15px);gap:.4em;
+ min-height:22px;background:#402221;border:1px solid #984832;border-radius:5px;padding:3px 6px;
+}
+.wkLowLink b{margin-left:auto}
+.wkLowLink svg{width:1em;height:1em}
+@container panel (max-width:370px){
+ .wkLevel{grid-template-columns:1.2em 18% 23% 12% minmax(0,1fr)}
+ .wkTankHead button svg{display:none}
+}
+@container panel (max-height:200px){
+ .wkLevel{font-size:clamp(13px,min(4.4cqw,8.2cqh),18px);min-height:29px}
+ .wkLevel small{font-size:10px}
+ #chart.layoutOn .layoutContent .wkTankHead h2{font-size:16px}
+}
+@container panel (max-height:155px){
+ .wkTanks:has(.wkLowLink,.wkConnect) .wkProfile{display:none}
+ .wkLowLink{font-size:11px;min-height:20px;padding:2px 5px}
+}
+/* Three instruments share a single row even on a 750px window. */
+@container panel (max-width:295px){
+ #chart.layoutOn #rail .layoutContent>.panel.wkInstrument{padding-inline:7px}
+ .wkGauges button{gap:2%}
+ .wkGauges .wkDial{width:49%}
+ .wkDial .wkCaption{font-size:18px;letter-spacing:.015em}
+ .wkDial .wkRead{font-size:43px}
+ .wkDial .wkHeading{font-size:38px}
+ .wkLevel{grid-template-columns:1.2em 20% 26% 14% minmax(0,1fr);gap:1.2cqw}
+ .wkBar{mask-image:repeating-linear-gradient(to right,#000 0 calc(10% - 1px),transparent calc(10% - 1px) 10%)}
+ .wkLevel,.wkTankHead,.wkAway,.wkStats>span{white-space:nowrap}
+ .wkStats b{font-size:13px}
+ .wkCourseHead button svg,.wkAway svg{display:none}
+ .wkCommand{gap:2.5cqw}
+ .wkCommand .wkInstruction b{font-size:12px}
+}

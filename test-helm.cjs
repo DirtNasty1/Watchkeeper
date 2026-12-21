@@ -18,6 +18,24 @@ const east = point(0,0,0);
 const north = point(0,0,-90);
 const sea = point(0,0);
 
+test('Marker easing handles missed frames, long pauses and saved or missing readings without changing telemetry',()=>{
+ let scheduled=0;
+ const move=H.markerMotion(100,()=>scheduled++);
+ const start=Object.freeze(point(12,10)),end=Object.freeze(point(12.01,10));
+ assert.equal(move(start,1000,'a',0),start);
+ close(move(end,1100,'a',100).x,12);
+ close(move(end,1100,'a',195).x,12.005);
+ close(move(end,1100,'a',310).x,end.x);
+ assert.equal(scheduled,2);
+ assert.equal(move(start,2000,'a',325),start);
+ assert.equal(move(end,2100,'a',2000),end);
+ assert.equal(move(start,2200,'b',2100),start);
+ assert.equal(move(null,2300,'b',2200),null);
+ assert.equal(move(end,2400,'b',2300),end);
+ assert.equal(move(start,null,'b',2400),start);
+ assert.equal(scheduled,2);
+});
+
 test('UE yaw converts to geographic bearings, including negative and wrapped turns', () => {
   assert.deepEqual([-90,0,90,180,-180,270,630].map(yaw => H.yaw({yaw})),[0,90,180,270,270,0,0]);
   for (const yaw of [undefined, null, NaN, Infinity, '12']) assert.equal(H.yaw({yaw}),null);
