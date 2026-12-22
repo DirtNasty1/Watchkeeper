@@ -164,6 +164,33 @@ export async function handle(request, env, deps) {
   }
 }
 
+// Retry only the database operation on a fresh Durable Object connection.
+// Store refusals and uncertain outcomes too, so the player's next try is
+// not blocked by a stale reservation. Never repeat the Discord POST here.
+async function recordSend(gate, env, deps, log, receipt) {
+  try {
+    const result = receipt.n == null ? await gate.commit(receipt) : await gate.commitShot(receipt);
+    if (result?.ok) return { gate };
+  } catch (error) {
+    if (error?.overloaded) { log('commit-overloaded'); return null; }
+  }
+  for (const delay of [50, 150]) {
+    await new Promise(resolve => setTimeout(resolve, delay));
+    try {
+      const fresh = deps.gate(env);
+      if (!(await fresh.recoverDelivery(receipt))?.ok) break;
+      log('receipt-recovered');
+      return { gate: fresh };
+    } catch (error) {
+      if (error?.overloaded) break;
+    }
+  }
+  // Never delete a possibly recorded post or invite an automatic re-post.
+  // The original reservation remains visible to the retention monitor.
+  log('receipt-unconfirmed');
+  return null;
+}
+
 async function report(request, length, { gate, env, cfg, log, deps, id, known, sha, src, textOnly, client }) {
   const now = deps.now();
   let bytes, report;
@@ -198,12 +225,17 @@ async function report(request, length, { gate, env, cfg, log, deps, id, known, s
     await deliver(hook, message(report, client, claim.resent), 'Watchkeeper-Report-' + id + '.zip', bytes, cfg);
   const done = deps.now();
   const state = sent.state === 'delivered' ? 'delivered' : sent.state === 'uncertain' ? 'uncertain' : 'failed';
+  const recorded = await recordSend(gate, env, deps, log, { id, src, kind: report.kind, sha: key, attempt: claim.attempt,
+    state, message: sent.message ?? null, hook: print, now: done, cfg });
+  if (state === 'delivered' && !recorded) return reply('uncertain', { ...known, code: 'receipt' });
   let extra = null;
-  try {
-    await gate.commit({ id, src, kind: report.kind, state, message: sent.message ?? null, hook: print, now: done, cfg });
-    if (sent.state === 'gone') await gate.disable({ kind: report.kind, hook: print });
-    if (state === 'delivered') extra = await grantTokens(gate, id, sha, report, cfg, done);
-  } catch { log('commit-failed'); }   // Left as "sending": treated as uncertain later.
+  if (state === 'delivered') {
+    try { extra = await grantTokens(recorded.gate, id, sha, report, cfg, done); }
+    catch { log('token-grant-failed'); } // A duplicate ZIP can refresh its tokens.
+  }
+  if (sent.state === 'gone') {
+    try { await (recorded?.gate ?? gate).disable({ kind: report.kind, hook: print }); } catch { log('disable-failed'); }
+  }
   log('result-' + (sent.code ?? state) + '-' + report.kind);
   if (sent.state === 'delivered') return reply('delivered', { ...known, extra });
   if (sent.state === 'uncertain') return reply('uncertain', { ...known, code: sent.code });
@@ -232,16 +264,19 @@ async function screenshot(request, length, { gate, env, cfg, log, deps, id, know
   if (!claim.ok) { log('shot-' + claim.result + (claim.code ? '-' + claim.code : '')); return shotReply(claim.result, { retryAfter: claim.retryAfter ?? null, code: claim.code ?? claim.scope ?? null }); }
   const hook = hooks[claim.kind];
   if (!hook) {
-    await gate.commitShot({ id, n, kind: claim.kind, state: 'failed', message: null, hook: null, now, cfg });
+    await recordSend(gate, env, deps, log, { id, n, kind: claim.kind, sha, attempt: claim.attempt,
+      state: 'failed', message: null, hook: null, now, cfg });
     log('config-webhook-' + claim.kind); return shotReply('unavailable', { code: 'config' });
   }
   const sent = await deliver(hook, shotMessage(claim.kind, id, n, claim.total, claim.resent), `${id}-screenshot-${n}.jpg`, bytes, cfg, 'image/jpeg');
   const done = deps.now();
   const state = sent.state === 'delivered' ? 'delivered' : sent.state === 'uncertain' ? 'uncertain' : 'failed';
-  try {
-    await gate.commitShot({ id, n, kind: claim.kind, state, message: sent.message ?? null, hook: prints[claim.kind], now: done, cfg });
-    if (sent.state === 'gone') await gate.disable({ kind: claim.kind, hook: prints[claim.kind] });
-  } catch { log('commit-failed'); }
+  const recorded = await recordSend(gate, env, deps, log, { id, n, kind: claim.kind, sha, attempt: claim.attempt,
+    state, message: sent.message ?? null, hook: prints[claim.kind], now: done, cfg });
+  if (state === 'delivered' && !recorded) return shotReply('uncertain', { code: 'receipt' });
+  if (sent.state === 'gone') {
+    try { await (recorded?.gate ?? gate).disable({ kind: claim.kind, hook: prints[claim.kind] }); } catch { log('disable-failed'); }
+  }
   log('shot-result-' + (sent.code ?? state));
   if (sent.state === 'delivered') return shotReply('delivered');
   if (sent.state === 'uncertain') return shotReply('uncertain', { code: sent.code });
@@ -280,17 +315,29 @@ export async function scheduled(env, deps) {
     results.push({ message: row.message, outcome: outcome.startsWith('error:') ? 'error' : outcome, error: outcome.slice(6) });
   }
   const status = await gate.finish({ results, holds, now: deps.now() });
-  if (status.overdue > 0 || dropped > 0) {
+  const unresolved = status.unresolved ?? [];
+  if (unresolved.length || status.overdue > 0 || dropped > 0) {
+    if (unresolved.length) log('receipt-review-needed');
     log('retention-overdue-' + status.overdue + '-dropped-' + dropped);
     const hook = hookUrl(env.DISCORD_WEBHOOK_BUG, cfg);
-    if (hook && (dropped > 0 || deps.now() - status.lastAlert >= DAY)) {
+    if (hook && !held.has('*') && !held.has(await fingerprint(hook)) &&
+        (dropped > 0 || deps.now() - status.lastAlert >= DAY)) {
       const ids = status.sample.map(r => `${r.report} (${r.error || 'not tried yet'})`).join(', ');
       let text = `**Watchkeeper relay: retention needs attention.** `;
+      const named = unresolved.slice(0, 10);
+      const labels = named.map(r => `${r.kind} ${r.id}${r.n ? ' screenshot ' + r.n : ''}`);
+      if (named.length) {
+        text += `Delivery could not be verified. Check the private channels for these IDs and manually remove any untracked posts: ${labels.join(', ')}. `;
+        if (unresolved.length > 10) text += 'More IDs require review. Check the gate for stale sending records. ';
+      }
       if (status.overdue > 0) text += `${status.overdue} report message(s) are more than a day past their ` +
         `${cfg.RETENTION_DAYS}-day deletion date. Oldest: ${ids}. Deletion is retried automatically. Messages posted through a ` +
         `webhook that was later replaced or deleted can't be removed by the relay: delete those by hand. `;
       if (dropped > 0) text += `${dropped} such message(s) are now two weeks overdue and no longer tracked; make sure they were deleted by hand.`;
-      if (await notify(hook, text, cfg)) { await gate.alerted({ now: deps.now() }); summary.alerted = true; }
+      if (await notify(hook, text, cfg, labels)) {
+        await gate.alerted({ now: deps.now(), named });
+        summary.alerted = true;
+      }
     }
   }
   log(`retention-run deleted=${summary.deleted} kept=${summary.kept} errors=${summary.errors} due=${due.length}` +

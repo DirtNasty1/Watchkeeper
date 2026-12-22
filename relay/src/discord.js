@@ -160,11 +160,14 @@ async function gone(res) {
   return m?.code === 10008 ? 'deleted' : m?.code === 10015 ? 'error:webhook-gone' : 'error:not-found';
 }
 
-export async function notify(hook, content, cfg) {
+export async function notify(hook, content, cfg, labels = []) {
   try {
-    const res = await call(hook, { method: 'POST', headers: { 'content-type': 'application/json' },
+    // A fire-and-forget 204 cannot confirm that an alert was saved. Confirm
+    // the message ID and the machine-generated labels that permit cleanup.
+    const res = await call(hook + '?wait=true', { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ content: content.slice(0, 1900), allowed_mentions: NO_MENTIONS, flags: 4 }) }, cfg);   // Alerts do notify.
-    await res.body?.cancel().catch(() => {});
-    return res.status === 204 || res.status === 200;
+    if (res.status !== 200) { await res.body?.cancel().catch(() => {}); return false; }
+    const saved = await json(res);
+    return messageId(saved?.id) && labels.every(label => typeof saved.content === 'string' && saved.content.includes(label));
   } catch { return false; }
 }

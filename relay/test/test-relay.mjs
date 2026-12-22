@@ -536,6 +536,145 @@ function shotSetup(over = {}) {
   return s;
 }
 
+// Losing a gate request and losing its reply look the same to the Worker.
+// In the second case the SQLite transaction has already completed.
+function loseGateCall(s, method, phase) {
+  let fired = false;
+  s.deps.gate = () => new Proxy(s.g.stub, {
+    get(target, name) {
+      if (name !== method) return target[name];
+      return async args => {
+        if (fired) return target[name](args);
+        fired = true;
+        if (phase === 'after') await target[name](args);
+        throw new Error('simulated gate disconnect');
+      };
+    },
+  });
+  return () => fired;
+}
+
+for (const phase of ['before', 'after']) {
+  for (const kind of ['bug', 'crash', 'suggestion', 'image']) {
+    test(`delivery: connection lost ${phase} ${kind} commit`, async () => {
+      const s = shotSetup(), db = s.g.core, image = kind === 'image';
+      const channel = image ? 'bug' : kind;
+      const jpg = image ? jpeg() : null;
+      const r = kind === 'suggestion' ? idea() : report(T0, { kind: channel, shots: image ? [jpg] : [] });
+      const token = image ? (await s.send(r)).screenshotTokens[0].token : null;
+      const send = () => image ? s.shot(r.id, 1, jpg, token) : kind === 'suggestion' ? sendIdea(s, r) : s.send(r);
+      const failed = loseGateCall(s, image ? 'commitShot' : 'commit', phase);
+      const expected = image ? 2 : 1; // A screenshot has its own post in addition to the ZIP.
+      eq((await send()).result, 'delivered', 'one temporary failure recovers');
+      ok(failed(), 'injected the gate failure');
+      eq(db.one('SELECT COUNT(*) AS n FROM deliveries').n, expected, 'all messages tracked before acknowledgement');
+      s.t += 121000; // Past the stale reservation window.
+      eq((await send()).result, 'duplicate', 'late retry is recognized');
+      eq(s.posted(channel).length, expected, 'no Discord repost');
+      const day = new Date(T0).toISOString().slice(0, 10);
+      eq(db.count(day, 'attempts'), expected + 1, 'only client requests count as attempts');
+      eq(db.count(day, 'delivered'), 1, 'one report counted');
+      eq(db.count(day, 'delivered:' + channel), 1, 'one delivery for this channel');
+      eq(db.count(day, 'images'), image ? 1 : 0, 'image quota counted once');
+      eq(db.one("SELECT COUNT(*) AS n FROM sources WHERE type='delivered'").n, 1, 'one source delivery');
+      eq(db.one('SELECT tries FROM reports WHERE id=?', r.id).tries, 1, 'one report attempt');
+      if (image) {
+        const row = db.one('SELECT tries, token FROM shots WHERE report=? AND n=1', r.id);
+        eq(row.tries, 1, 'one image attempt');
+        eq(row.token, null, 'single-use token spent');
+      }
+      s.t = T0 + 90 * DAY - 1;
+      eq((await s.run()).deleted, 0, 'retention period kept');
+      s.t++;
+      eq((await s.run()).deleted, expected, 'original deletion deadline kept');
+      eq(s.posted(channel).length, 0, 'no untracked copies');
+    });
+  }
+}
+
+for (const phase of ['before', 'after']) {
+  for (const outcome of ['failed', 'uncertain']) {
+    test(`receipt: disconnect ${phase} saving the ${outcome} result`, async () => {
+      for (const kind of ['bug', 'crash', 'suggestion', 'image']) {
+        const s = shotSetup(), image = kind === 'image', channel = image ? 'bug' : kind;
+        const jpg = jpeg(), r = kind === 'suggestion' ? idea() : report(T0, { kind: channel, shots: image ? [jpg] : [] });
+        const token = image ? (await s.send(r)).screenshotTokens[0].token : null;
+        const send = () => image ? s.shot(r.id, 1, jpg, token) : kind === 'suggestion' ? sendIdea(s, r) : s.send(r);
+        const fired = loseGateCall(s, image ? 'commitShot' : 'commit', phase);
+        const uncertain = outcome === 'uncertain', calls = D.log.length;
+        D.script.push({ status: uncertain ? 502 : 400 });
+        const first = await send();
+        ok(fired(), kind + ' simulated a lost write or reply');
+        eq(first.result, uncertain ? 'uncertain' : 'unavailable', kind + ' original Discord result');
+        eq(D.log.length - calls, 1, kind + ' recovery never posts to Discord');
+        eq(s.g.core.one('SELECT state FROM ' + (image ? 'shots' : 'reports')).state, outcome, kind + ' outcome recorded');
+        eq(s.g.calls.filter(n => n === 'recoverDelivery').length, 1, kind + ' one recovery RPC');
+        s.t += 121000;
+        eq((await s.run()).alerted, false, kind + ' no false retention alert');
+        eq((await send()).result, 'delivered', kind + ' user can retry');
+        eq(s.posted(channel).at(-1)?.content.includes('(resent)'), uncertain, kind + ' correct resend label');
+        eq((await send()).result, 'duplicate', kind + ' successful retry deduplicated');
+        eq(s.g.core.status({ now: s.t }).pending, image ? 2 : 1, kind + ' only successful posts tracked');
+      }
+    });
+  }
+}
+
+test('receipt: missing screenshot configuration with a failed save remains retryable', async () => {
+  const s = shotSetup(), img = jpeg(), r = report(T0, { shots: [img] });
+  const token = (await s.send(r)).screenshotTokens[0].token;
+  delete s.env.DISCORD_WEBHOOK_BUG;
+  const failed = loseGateCall(s, 'commitShot', 'before');
+  eq((await s.shot(r.id, 1, img, token)).code, 'config', 'missing configuration');
+  ok(failed(), 'interrupted failed result');
+  s.env.DISCORD_WEBHOOK_BUG = s.hooks.bug.url;
+  s.t += 121000;
+  eq((await s.run()).alerted, false, 'nothing sent, no manual cleanup');
+  eq((await s.shot(r.id, 1, img, token)).result, 'delivered', 'same token still works');
+});
+
+test('receipt: a missing webhook is disabled on the recovered connection', async () => {
+  for (const image of [false, true]) {
+    const s = shotSetup(), img = jpeg(), r = report(T0, { shots: image ? [img] : [] });
+    const token = image ? (await s.send(r)).screenshotTokens[0].token : null;
+    const send = () => image ? s.shot(r.id, 1, img, token) : s.send(r);
+    let broken = false;
+    s.deps.gate = () => broken ? s.g.stub : new Proxy(s.g.stub, {
+      get(target, name) {
+        return async a => {
+          if (broken) throw Error('broken connection');
+          const result = await target[name](a);
+          if (name === (image ? 'commitShot' : 'commit')) { broken = true; throw Error('lost reply'); }
+          return result;
+        };
+      },
+    });
+    D.script.push({ status: 404 });
+    eq((await send()).code, 'discord-404', 'original 404 preserved');
+    const calls = D.log.length;
+    eq((await send()).code, 'webhook-gone', 'later submissions stop');
+    eq(D.log.length, calls, 'no second request to a missing webhook');
+  }
+});
+
+test('delivery: failed screenshot token grant leaves a committed ZIP available for a retry', async () => {
+  const s = shotSetup(), jpg = jpeg(), r = report(T0, { shots: [jpg] });
+  const failed = loseGateCall(s, 'tokens', 'before');
+  eq((await s.send(r)).result, 'delivered', 'report was recorded');
+  ok(failed(), 'interrupted token creation');
+  eq(s.g.core.one('SELECT COUNT(*) AS n FROM deliveries').n, 1, 'ZIP remains tracked');
+  s.t += 121000;
+  const retry = await s.send(r);
+  eq(retry.result, 'duplicate', 'report was not resent');
+  eq(retry.screenshotTokens?.length, 1, 'a new token is available');
+  const token = retry.screenshotTokens[0].token;
+  eq((await s.shot(r.id, 1, jpg, token)).result, 'delivered', 'missing image arrives');
+  eq((await s.shot(r.id, 1, jpg, token)).result, 'duplicate', 'token spent once');
+  eq(s.posted('bug').length, 2, 'one ZIP and one screenshot');
+  s.t += 90 * DAY;
+  eq((await s.run()).deleted, 2, 'both posts expire');
+});
+
 test('screenshots: tokens, delivery and byte identity', async () => {
   const s = shotSetup();
   const shots = [jpeg({ size: 300000 }), jpeg({ width: 1024, height: 768, size: 120000 })];
@@ -946,15 +1085,249 @@ test('Cloudflare limits: Durable Object failures fail closed', async () => {
   const flag = { on: true };
   const s = setup({}, { fail: n => n === 'commit' && flag.on });
   const r = report(s.t);
-  eq((await s.send(r)).result, 'delivered', 'commit failure after posting still reports delivered');
-  // The claim stays "sending": a copy within two minutes waits, a later one
-  // is posted marked "(resent)" because the first may or may not have landed.
-  eq((await s.send(r, { ip: '5.5.5.5' })).result, 'pending', 'copy right after waits');
+  eq((await s.send(r)).result, 'delivered', 'recovery saved the receipt before reporting success');
+  eq(s.g.core.status({ now: s.t }).pending, 1, 'deletion is scheduled');
+  eq((await s.send(r, { ip: '5.5.5.5' })).result, 'duplicate', 'recovered receipt prevents immediate repost');
   s.t += 121000;
   flag.on = false;
   const again = await s.send(r, { ip: '5.5.5.6' });
-  eq(again.result, 'delivered', 'later copy posted');
-  ok(s.posted('bug').at(-1).content.includes('(resent)'), 'marked resent');
+  eq(again.result, 'duplicate', 'recovered receipt prevents later repost');
+  eq(s.posted('bug').length, 1, 'one post for this request');
+});
+
+test('receipt: cleanup cannot detach a late screenshot from its report', async () => {
+  const s = shotSetup(), jpg = jpeg(), r = report(T0, { shots: [jpg] });
+  await s.send(r);
+  s.t += 7 * DAY - 60000;
+  const token = (await s.send(r)).screenshotTokens[0].token;
+  // A scheduled cleanup runs between Discord accepting the JPEG and the
+  // acknowledgement being written, with the original ZIP now over a week old.
+  s.deps.gate = () => new Proxy(s.g.stub, {
+    get(target, name) {
+      if (name !== 'commitShot') return target[name];
+      return async a => {
+        s.t += 181000;
+        s.g.core.cleanup({ now: s.t, cfg: config(s.env) });
+        return target[name](a);
+      };
+    },
+  });
+  eq((await s.shot(r.id, 1, jpg, token)).result, 'delivered', 'late screenshot tracked across cleanup');
+  eq(s.g.core.status({ now: s.t }).pending, 2, 'both deletion records persisted');
+  s.t = T0 + 98 * DAY;
+  eq((await s.run()).deleted, 2, 'no abandoned image after parent expires');
+});
+
+test('receipt: transaction rollback, fresh connection and lost recovery reply', async () => {
+  const s = setup(), r = idea(), db = s.g.store.db;
+  db.exec("CREATE TRIGGER deny AFTER INSERT ON deliveries BEGIN SELECT RAISE(ABORT,'receipt storage offline'); END");
+  let stubs = 0;
+  s.deps.gate = () => {
+    const connection = ++stubs;
+    return new Proxy(s.g.stub, {
+      get(target, name) {
+        if (name !== 'recoverDelivery') return target[name];
+        return async a => {
+          if (connection === 1) throw Error('broken connection');
+          if (connection === 2) {
+            eq(s.g.core.one('SELECT state FROM reports WHERE id=?', r.id).state, 'sending', 'failed transaction rolled back');
+            db.exec('DROP TRIGGER deny');
+            await target[name](a);
+            throw Error('lost recovery reply');
+          }
+          return target[name](a);
+        };
+      },
+    });
+  };
+  eq((await sendIdea(s, r)).result, 'delivered', 'recovered without re-posting');
+  eq(stubs, 3, 'each recovery uses a new connection');
+  eq(s.g.core.count('2026-12-18', 'delivered'), 1, 'delivery counted once');
+  eq(s.posted('suggestion').length, 1, 'one post');
+  eq(s.g.core.status({ now: s.t }).pending, 1, 'one receipt');
+  s.t += 90 * DAY;
+  eq((await s.run()).deleted, 1, 'recovered message deleted');
+});
+
+test('receipt: do not undo a successful write when all its replies are lost', async () => {
+  const s = setup(), r = idea(), db = s.g.core;
+  let saved;
+  s.deps.gate = () => new Proxy(s.g.stub, {
+    get(target, name) {
+      if (name !== 'commit' && name !== 'recoverDelivery') return target[name];
+      return async a => {
+        saved = a;
+        await target[name](a);
+        throw Error('all acknowledgements lost');
+      };
+    },
+  });
+  eq((await sendIdea(s, r)).result, 'uncertain', 'no receipt confirmed to the Worker');
+  eq(s.posted('suggestion').length, 1, 'no premature deletion');
+  s.t += 121000;
+  eq((await sendIdea(s, r)).result, 'duplicate', 'retry confirms the existing receipt');
+  eq((await s.run()).alerted, false, 'no alert for a saved receipt');
+  for (const changes of [{ message: '999999999999999999' }, { hook: 'new' }, { id: reportId(T0) },
+    { n: 1 }, { sha: 'wrong' }, { attempt: 2 }, { kind: 'bug' }, { state: 'failed' }]) {
+    ok(!db.recoverDelivery({ ...saved, ...changes }).ok, 'conflicting receipt refused');
+  }
+  eq(db.count('2026-12-18', 'delivered'), 1, 'no extra counts');
+  eq(db.status({ now: s.t }).pending, 1, 'no extra tracking rows');
+  s.t = T0 + 90 * DAY;
+  eq((await s.run()).deleted, 1, 'exactly one scheduled deletion');
+});
+
+test('receipt: outage longer than the duplicate window retains every unresolved ID and its screenshot family', async () => {
+  const s = shotSetup({ DUPLICATE_DAYS: '1' }), a = jpeg(), b = jpeg({ width: 640 });
+  const r = idea(), zip = report(T0, { kind: 'crash', shots: [a, b] });
+  const tokens = (await s.send(zip)).screenshotTokens;
+  eq((await s.shot(zip.id, 2, b, tokens[1].token)).result, 'delivered', 'sibling tracked');
+  s.t += DAY - 1000;
+  const token = (await s.send(zip)).screenshotTokens[0].token;
+  s.g.store.db.exec("CREATE TRIGGER deny BEFORE INSERT ON deliveries BEGIN SELECT RAISE(ABORT,'offline'); END");
+  eq((await sendIdea(s, r)).code, 'receipt', 'missing suggestion receipt');
+  eq((await s.shot(zip.id, 1, a, token)).code, 'receipt', 'missing screenshot receipt');
+  s.g.store.db.exec('DROP TRIGGER deny');
+  s.t += 2000;
+  await s.run();
+  const duplicate = await s.send(zip);
+  eq(duplicate.result, 'duplicate', 'parent retained');
+  ok(!duplicate.screenshotTokens.some(k => k.n === 2), 'delivered sibling cannot get a new token');
+  // No successful scheduled run during the outage.
+  s.t += 30 * DAY;
+  eq((await s.run()).alerted, true, 'both records survive thirty days without cleanup access');
+  const text = s.posted('bug').at(-1)?.content ?? '';
+  ok(text.includes(r.id) && text.includes(zip.id + ' screenshot 1'), 'alert names the suggestion and the exact image');
+  eq((await sendIdea(s, r)).result, 'uncertain', 'no immediate repost after a delayed alert');
+  eq(s.posted('suggestion').length, 1, 'one suggestion after outage');
+  eq(s.g.core.status({ now: s.t }).unresolved.length, 0, 'alert acknowledged');
+  s.t += 3 * DAY;
+  eq((await s.run()).alerted, false, 'confirmed entries leave the queue');
+  eq(s.g.core.one('SELECT COUNT(*) AS n FROM reports').n, 0, 'temporary duplicate records now expire');
+  eq(s.g.core.one('SELECT COUNT(*) AS n FROM shots').n, 0, 'the family expires together');
+  eq(s.g.core.status({ now: s.t }).pending, 2, 'successful deliveries stay tracked');
+  s.t = T0 + 90 * DAY;
+  eq((await s.run()).deleted, 2, 'tracked posts still expire on their original deadline');
+});
+
+test('receipt: alert channel down, missing confirmation and missing label never release an ID', async () => {
+  const s = setup(), r = idea();
+  s.g.store.db.exec("CREATE TRIGGER deny BEFORE INSERT ON deliveries BEGIN SELECT RAISE(ABORT,'offline'); END");
+  await sendIdea(s, r);
+  s.g.store.db.exec('DROP TRIGGER deny');
+  s.t += 121000;
+  try {
+    for (const step of [{ status: 503 }, { status: 204 }, { status: 200, body: { content: r.id } },
+      { transformReply: m => ({ ...m, content: 'missing ID' }) }]) {
+      D.script.push(step);
+      eq((await s.run()).alerted, false, 'unconfirmed alert');
+      eq(s.g.core.status({ now: s.t }).unresolved.length, 1, 'reservation still visible');
+      eq(s.g.core.status({ now: s.t }).lastAlert, 0, 'a failed alert does not start the cooldown');
+      s.t += 3 * DAY;
+    }
+  } finally { D.script.length = 0; }
+  eq((await sendIdea(s, r)).result, 'uncertain', 'cannot repost while the alert channel is unavailable');
+  eq((await s.run()).alerted, true, 'recovered channel confirms the alert');
+  eq(D.log.at(-1).wait, 'true', 'request Discord confirmation');
+  ok(s.posted('bug').at(-1)?.content.includes(r.id), 'the ID reaches the private alert');
+  eq(s.g.core.status({ now: s.t }).unresolved.length, 0, 'only a confirmed alert releases the claim');
+});
+
+test('receipt: alert batches cover oldest claims first, persist atomically and skip changed claims', async () => {
+  const s = setup(), db = s.g.core, cfg = config(s.env), ids = [];
+  for (let i = 0; i < 12; i++) {
+    const r = idea();
+    ids.push(r.id);
+    ok(db.reserve({ id: r.id, sha: r.sha, kind: 'suggestion', src: 'src', hook: 'hook',
+      now: T0 + i, cfg, limitKey: 'DAILY_LIMIT_FEATURE' }).ok, 'reserve stale claim');
+  }
+  s.t += 10 * DAY;
+  const queue = () => db.status({ now: s.t }).unresolved;
+  const snapshot = queue();
+  eq(snapshot[0].id, ids[0], 'oldest first');
+  s.g.store.db.exec("CREATE TRIGGER deny BEFORE INSERT ON meta WHEN NEW.name='alerted' BEGIN SELECT RAISE(ABORT,'offline'); END");
+  await assert.rejects(s.run(), /offline/);
+  s.g.store.db.exec('DROP TRIGGER deny');
+  eq(queue().length, 11, 'failed acknowledgement preserves the full batch and overflow indicator');
+  eq((await s.run()).alerted, true, 'next run can deliver a new alert');
+  const text = s.posted('bug').at(-1).content;
+  ok(ids.slice(0, 10).every(id => text.includes(id)) && !text.includes(ids[10]), 'only the first ten named');
+  assert.deepEqual(queue().map(x => x.id), ids.slice(10));
+  eq((await s.run()).alerted, false, 'alert rate still limited');
+  const stale = queue()[0];
+  db.sql.exec('UPDATE reports SET updated=updated+1 WHERE id=?', stale.id);
+  db.alerted({ now: s.t, named: [stale] });
+  eq(queue().length, 2, 'late acknowledgement cannot clear a changed claim');
+  s.t += DAY;
+  eq((await s.run()).alerted, true, 'next batch gets its turn');
+  ok(ids.slice(10).every(id => s.posted('bug').at(-1).content.includes(id)), 'remaining IDs named');
+  eq(queue().length, 0, 'all claims acknowledged');
+});
+
+test('receipt: old orphan image and a webhook cooldown cannot silently drop an alert', async () => {
+  const s = shotSetup(), jpg = jpeg(), r = report(T0, { kind: 'crash', shots: [jpg] }), db = s.g.core;
+  await s.send(r);
+  // An earlier version could lose the parent while an image was in flight.
+  db.sql.exec("UPDATE shots SET state='sending', tries=1 WHERE report=?", r.id);
+  db.sql.exec('DELETE FROM reports WHERE id=?', r.id);
+  s.t += 12 * DAY;
+  for (const hook of ['*', sha(Buffer.from(s.hooks.bug.url)).slice(0, 16)]) {
+    db.finish({ now: s.t, results: [], holds: [{ hook, until: s.t + 15000 }] });
+    const calls = D.log.length;
+    eq((await s.run()).alerted, false, 'no alert while held');
+    eq(D.log.length, calls, 'no Discord calls while held');
+    eq(db.status({ now: s.t }).unresolved.length, 1, 'orphan waits for the alert');
+    s.t += 16000;
+  }
+  eq((await s.run()).alerted, true, 'alert sent after cooldown');
+  ok(s.posted('bug').at(-1)?.content.includes('unknown ' + r.id + ' screenshot 1'), 'names orphan without guessing the channel');
+  s.t += 9 * DAY;
+  await s.run();
+  eq(db.one('SELECT COUNT(*) AS n FROM shots').n, 0, 'orphan expires after acknowledgement');
+});
+
+test('receipt: replay of an old refusal cannot change a later upload', async () => {
+  const s = setup(), db = s.g.core, r = idea(), cfg = config(s.env);
+  const base = { id: r.id, sha: r.sha, kind: 'suggestion', src: 'src', hook: 'hook', now: s.t, cfg, limitKey: 'DAILY_LIMIT_FEATURE' };
+  const first = db.reserve(base);
+  const refusal = { ...base, state: 'failed', message: null, attempt: first.attempt };
+  ok(db.commit(refusal).ok, 'first attempt refused');
+  eq(db.reserve(base).attempt, 2, 'another attempt has started');
+  ok(!db.recoverDelivery(refusal).ok, 'old refusal rejected');
+  ok(!db.recoverDelivery({ ...refusal, state: 'uncertain' }).ok, 'old uncertain reply rejected');
+  eq(db.one('SELECT state FROM reports WHERE id=?', r.id).state, 'sending', 'newer reservation still active');
+});
+
+test('receipt: total write outage blocks late reposts and gives operators only the IDs to check', async () => {
+  const s = shotSetup(), jpg = jpeg(), zip = report(T0, { kind: 'crash', shots: [jpg] });
+  const token = (await s.send(zip)).screenshotTokens[0].token;
+  const r = idea({ title: 'PRIVATE-TITLE', details: 'PRIVATE-DESCRIPTION' });
+  s.g.store.db.exec("CREATE TRIGGER deny BEFORE INSERT ON deliveries BEGIN SELECT RAISE(ABORT,'SECRET storage error'); END");
+  const problem = await sendIdea(s, r);
+  const shot = await s.shot(zip.id, 1, jpg, token);
+  for (const res of [problem, shot]) {
+    eq(res.result, 'uncertain', 'no false success');
+    eq(res.code, 'receipt', 'identified as a receipt error');
+    eq(res.status, 502, 'unconfirmed response status');
+    ok(!res.screenshotTokens, 'no token grant');
+  }
+  eq(shot.screenshot, 1, 'reply identifies the correct screenshot');
+  eq(s.g.calls.filter(name => name === 'recoverDelivery').length, 4, 'bounded recovery');
+  s.g.store.db.exec('DROP TRIGGER deny');
+  eq((await sendIdea(s, r)).result, 'pending', 'immediate duplicate waits');
+  eq((await s.run()).alerted, false, 'no alert for ordinary in-flight requests');
+  s.t += 121000;
+  const freshToken = (await s.send(zip)).screenshotTokens[0].token;
+  eq((await s.shot(zip.id, 1, jpg, freshToken)).result, 'uncertain', 'new token cannot reset an outstanding image');
+  eq((await sendIdea(s, r)).result, 'uncertain', 'late retry cannot post twice');
+  eq(s.posted('suggestion').length, 1, 'only the original idea');
+  eq(s.posted('crash').length, 2, 'one ZIP and one JPEG');
+  eq((await s.run()).alerted, true, 'private retention monitor flags both unresolved receipts');
+  const alert = s.posted('bug').at(-1);
+  ok(alert.content.includes(r.id) && alert.content.includes(zip.id + ' screenshot 1'), 'operator can identify both posts');
+  ok(!alert.file && !/SECRET|PRIVATE|203\.0\.113/.test(alert.content + s.logs.join()), 'no contents, raw errors or addresses');
+  ok(!s.logs.join().includes(r.id), 'no request IDs in logs');
+  eq((await s.run()).alerted, false, 'alerts use existing rate limit');
 });
 
 // ---------------- Logs ----------------

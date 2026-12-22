@@ -85,6 +85,64 @@ No compression, chunked transfer, screenshot or upload token headers.
 - Suggestions follow the report retention schedule. A pinned suggestion
   keeps its full text since there is no attachment to remove.
 
+## Recovering a Discord delivery
+
+The gate reserves each report or screenshot before the relay posts it.
+Once Discord returns a message ID, one SQLite transaction saves that ID
+for deletion, marks the upload delivered, updates limits and consumes
+any screenshot token. A token-grant failure after a successful ZIP upload
+is separate. The client can resubmit the ZIP to recover missing tokens.
+
+If the transaction or its reply fails, the Worker retries the database
+operation up to twice on fresh gate connections, stopping on overload.
+This applies to successful, refused and uncertain sends. Recovery requires
+the original attempt number and content hash. It never posts to Discord
+again, charges the quota twice or resets a deletion deadline. Recording a
+refusal lets the player retry. After an uncertain Discord reply, the
+player can still choose to retry and that post is marked "(resent)".
+The Worker and gate ship together using the existing tables.
+
+If Discord confirmed delivery but storage cannot confirm the receipt, the
+client gets `uncertain` with code `receipt` and no upload tokens. Another
+request with the same ID checks the reservation.
+An unfinished send returns `pending` for two minutes and then `uncertain`
+while the reservation exists. The relay will not post a second copy for
+that reservation. This differs from losing Discord's response entirely,
+where the relay received no message ID in the first place.
+
+### When a receipt needs manual review
+
+When storage and the alert channel are available, the private retention
+alert in `#bug-reports` lists up to ten unresolved IDs, oldest first,
+including screenshot numbers. The alert contains no feedback text,
+attachments or webhook addresses.
+
+Check each ID promptly in the original private channel. For a screenshot
+marked `unknown`, check all three private channels. If you find a post,
+compare its Discord message ID against `deliveries` and remove any
+untracked copy by hand. An interrupted save can also follow a refusal
+that left no post. A confirmed alert does not prove a post was deleted.
+
+There is no age cutoff for an unreported claim. The relay requests
+`wait=true` and checks the returned alert ID and each listed label.
+Only those exact claims leave the queue, in the same transaction as the
+alert timestamp. A lost acknowledgement can repeat an alert. Entries
+beyond the first ten remain queued for subsequent daily alerts. Related
+screenshots stay with their parent to prevent another upload of a
+delivered image. Duplicate protection continues for `DUPLICATE_DAYS`
+plus one day after confirmation (eight days by default).
+
+Use this read-only query to list the full backlog awaiting an alert.
+
+```sql
+SELECT id, kind, 0 AS screenshot, updated FROM reports
+WHERE state='sending' AND updated < (unixepoch()-120)*1000
+UNION ALL
+SELECT s.report, COALESCE(r.kind,'unknown'), s.n, s.updated FROM shots s LEFT JOIN reports r ON r.id=s.report
+WHERE s.state='sending' AND s.updated < (unixepoch()-120)*1000
+ORDER BY updated, id, screenshot
+```
+
 ## Screenshots
 
 Screenshots are never inside the report ZIP. `report.json` lists each one

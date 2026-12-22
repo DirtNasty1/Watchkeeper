@@ -15,6 +15,15 @@ import { retentionMs, retentionTest } from './config.js';
 const HOUR = 3600000, DAY = 86400000;
 export const SENDING_STALE_MS = 120000;   // A send that never finished counts as uncertain.
 
+// A stale reservation can mean Discord accepted a message while the gate
+// was unreachable. It is unsafe to post it again just because time passed.
+function inFlight(row, now) {
+  if (row?.state === 'alerted') return { result: 'uncertain', code: 'receipt' };
+  if (row?.state !== 'sending') return null;
+  return row.updated >= now - SENDING_STALE_MS ? { result: 'pending', retryAfter: 30 } :
+    { result: 'uncertain', code: 'receipt' };
+}
+
 const dayOf = t => new Date(t).toISOString().slice(0, 10);
 const toMidnight = t => Math.max(1, Math.ceil((DAY - (t % DAY)) / 1000));
 
@@ -92,8 +101,8 @@ export class GateCore {
       // Same report, same bytes: whoever sends it has the whole report, so it
       // may get fresh screenshot tokens (see tokens()).
       if (same || row?.state === 'delivered') return { result: 'duplicate', same: row?.state === 'delivered' && row.sha === sha };
-      const fresh = row?.state === 'sending' && row.updated >= now - SENDING_STALE_MS;
-      if (fresh) return { result: 'pending', retryAfter: 30 };
+      const pending = inFlight(row, now);
+      if (pending) return pending;
       if (row && row.tries >= cfg.MAX_TRIES) return { result: 'rejected', code: 'too-many-tries' };
       const day = dayOf(now);
       if (this.count(day, 'delivered') + this.sending(now) >= cfg.DAILY_LIMIT ||
@@ -101,28 +110,65 @@ export class GateCore {
         return { result: 'limited', scope: 'daily', retryAfter: toMidnight(now) };
       const wait = this.sourceLimit(src, 'delivered', cfg.SOURCE_HOUR, cfg.SOURCE_DAY, now);
       if (wait) return { result: 'limited', scope: 'source', retryAfter: wait };
-      // A send that ended uncertain (or never finished) may have reached
+      // A send that ended uncertain may have reached
       // Discord, so the next copy is marked "(resent)".
-      const resent = !!row && (row.state === 'uncertain' || row.state === 'sending');
+      const resent = row?.state === 'uncertain';
       this.sql.exec(`INSERT INTO reports(id, sha, kind, state, tries, updated) VALUES(?, ?, ?, 'sending', 1, ?)
         ON CONFLICT(id) DO UPDATE SET sha=excluded.sha, kind=excluded.kind, state='sending', tries=tries+1, updated=excluded.updated`,
         id, sha, kind, now);
-      return { ok: true, resent };
+      return { ok: true, resent, attempt: (row?.tries ?? 0) + 1 };
     });
   }
 
-  commit({ id, src, kind, state, message, hook, now, cfg }) {
+  commit(a) { return this.finishSend(a, false); }
+  commitShot(a) { return this.finishSend(a, true); }
+
+  // A separate RPC prevents a new Worker from replaying commit() on an
+  // older gate that cannot recognize a repeated receipt during rollout.
+  recoverDelivery(a) {
+    if (!a.attempt || !a.sha || !['delivered', 'failed', 'uncertain'].includes(a.state) ||
+        (a.state === 'delivered') !== !!a.message) return { ok: false };
+    return this.finishSend(a, a.n != null);
+  }
+
+  // A failed RPC can mean either the transaction or only its reply was lost.
+  // Confirm the exact receipt first. A replay must not spend quota twice,
+  // renew the deletion deadline or overwrite another attempt's result.
+  finishSend({ id, n, src, sha, attempt, kind, state, message, hook, now, cfg }, image) {
     return this.storage.transactionSync(() => {
-      this.sql.exec('UPDATE reports SET state=?, updated=? WHERE id=?', state, now, id);
-      if (state !== 'delivered') return { ok: true };
+      const delivered = state === 'delivered';
+      const type = image ? 'image' : 'report';
+      const label = image ? id + ' screenshot ' + n : id;
+      if (delivered && !message) return { ok: false };
+      const row = image ?
+        this.one('SELECT s.state, s.tries, s.sha, r.kind FROM shots s JOIN reports r ON r.id=s.report WHERE s.report=? AND s.n=?', id, n) :
+        this.one('SELECT state, tries, sha, kind FROM reports WHERE id=?', id);
+      // In-flight workers from the previous deployment omit attempt and sha.
+      if (!row || row.kind !== kind || (attempt != null && row.tries !== attempt) ||
+          (sha != null && row.sha !== sha)) return { ok: false };
+      if (row.state !== 'sending' && row.state !== 'alerted') {
+        if (delivered && row.state === 'delivered') {
+          const prior = this.one('SELECT report, kind, type, hook FROM deliveries WHERE message=?', message);
+          return { ok: !!prior && prior.report === label && prior.kind === kind && prior.type === type && prior.hook === hook };
+        }
+        return { ok: !delivered && row.state === state };
+      }
+      if (image) {
+        this.sql.exec(`UPDATE shots SET state=?, updated=?, token=CASE WHEN ?='delivered' THEN NULL ELSE token END
+          WHERE report=? AND n=?`, state, now, state, id, n);
+      } else {
+        this.sql.exec('UPDATE reports SET state=?, updated=? WHERE id=?', state, now, id);
+      }
+      if (!delivered) return { ok: true };
+      const due = now + retentionMs(cfg, now);
+      this.sql.exec(`INSERT INTO deliveries(message, report, kind, posted, due, state, attempts, next, error, hook, type)
+        VALUES(?, ?, ?, ?, ?, 'pending', 0, ?, NULL, ?, ?)`, message, label, kind, now, due, due, hook, type);
       const day = dayOf(now);
-      this.bump(day, 'delivered');
-      this.bump(day, 'delivered:' + kind);
-      this.sql.exec('INSERT INTO sources(src, type, at) VALUES(?, ?, ?)', src, 'delivered', now);
-      if (message) {
-        const due = now + retentionMs(cfg, now);
-        this.sql.exec(`INSERT OR REPLACE INTO deliveries(message, report, kind, posted, due, state, attempts, next, error, hook)
-          VALUES(?, ?, ?, ?, ?, 'pending', 0, ?, NULL, ?)`, message, id, kind, now, due, due, hook);
+      if (image) this.bump(day, 'images');
+      else {
+        this.bump(day, 'delivered');
+        this.bump(day, 'delivered:' + kind);
+        this.sql.exec('INSERT INTO sources(src, type, at) VALUES(?, ?, ?)', src, 'delivered', now);
       }
       return { ok: true };
     });
@@ -143,7 +189,8 @@ export class GateCore {
         if (row && row.sha !== s.sha) continue;   // Impossible for the same report bytes.
         this.sql.exec(`INSERT INTO shots(report, n, sha, bytes, width, height, total, token, expires, state, tries, updated)
           VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', 0, ?)
-          ON CONFLICT(report, n) DO UPDATE SET token=excluded.token, expires=excluded.expires, updated=excluded.updated`,
+          ON CONFLICT(report, n) DO UPDATE SET token=excluded.token, expires=excluded.expires,
+            updated=CASE WHEN shots.state IN ('sending','alerted') THEN shots.updated ELSE excluded.updated END`,
           id, s.n, s.sha, s.bytes, s.width, s.height, shots.length, hashes[s.n - 1], expires, now);
         granted.push(s.n);
       }
@@ -164,29 +211,15 @@ export class GateCore {
       if (row.sha !== sha || row.width !== width || row.height !== height) return { result: 'rejected', code: 'image-mismatch' };
       if (this.one('SELECT value FROM meta WHERE name=?', 'disabled:' + report.kind)?.value === hooks[report.kind])
         return { result: 'unavailable', code: 'webhook-gone' };
-      if (row.state === 'sending' && row.updated >= now - SENDING_STALE_MS) return { result: 'pending', retryAfter: 30 };
+      const pending = inFlight(row, now);
+      if (pending) return pending;
       if (row.tries >= cfg.MAX_TRIES) return { result: 'rejected', code: 'too-many-tries' };
       const day = dayOf(now);
       if (this.count(day, 'images') + this.sendingShots(now) >= cfg.IMAGE_DAILY_LIMIT)
         return { result: 'limited', scope: 'daily', retryAfter: toMidnight(now) };
-      const resent = row.state === 'uncertain' || row.state === 'sending';
+      const resent = row.state === 'uncertain';
       this.sql.exec("UPDATE shots SET state='sending', tries=tries+1, updated=? WHERE report=? AND n=?", now, id, n);
-      return { ok: true, kind: report.kind, total: row.total, resent };
-    });
-  }
-
-  commitShot({ id, n, kind, state, message, hook, now, cfg }) {
-    return this.storage.transactionSync(() => {
-      this.sql.exec(`UPDATE shots SET state=?, updated=?, token=CASE WHEN ?='delivered' THEN NULL ELSE token END
-        WHERE report=? AND n=?`, state, now, state, id, n);
-      if (state !== 'delivered') return { ok: true };
-      this.bump(dayOf(now), 'images');
-      if (message) {
-        const due = now + retentionMs(cfg, now);
-        this.sql.exec(`INSERT OR REPLACE INTO deliveries(message, report, kind, posted, due, state, attempts, next, error, hook, type)
-          VALUES(?, ?, ?, ?, ?, 'pending', 0, ?, NULL, ?, 'image')`, message, id + ' screenshot ' + n, kind, now, due, due, hook);
-      }
-      return { ok: true };
+      return { ok: true, kind: report.kind, total: row.total, resent, attempt: row.tries + 1 };
     });
   }
 
@@ -263,11 +296,32 @@ export class GateCore {
     const total = this.one('SELECT COUNT(*) AS n FROM deliveries WHERE due<?', now - DAY).n;
     const pending = this.one('SELECT COUNT(*) AS n FROM deliveries').n;
     const last = Number(this.one('SELECT value FROM meta WHERE name=?', 'alerted')?.value ?? 0);
-    return { overdue: total, sample: overdue, pending, lastAlert: last };
+    // If storage failed for the whole request, only the pre-send claim may
+    // have survived. Surface these IDs through the existing private alert.
+    const stale = now - SENDING_STALE_MS;
+    // Oldest first. Row eleven signals a backlog and is never acknowledged
+    // until it is actually named in a later alert. Include legacy orphans.
+    const unresolved = this.rows(`SELECT id, kind, 0 AS n, updated, tries FROM reports WHERE state='sending' AND updated<?
+      UNION ALL SELECT s.report, COALESCE(r.kind,'unknown'), s.n, s.updated, s.tries FROM shots s LEFT JOIN reports r ON r.id=s.report
+      WHERE s.state='sending' AND s.updated<? ORDER BY updated, id, n LIMIT 11`, stale, stale);
+    return { overdue: total, sample: overdue, pending, unresolved, lastAlert: last };
   }
-  alerted({ now }) {
-    this.sql.exec('INSERT OR REPLACE INTO meta(name, value) VALUES(?, ?)', 'alerted', String(now));
-    return { ok: true };
+  alerted({ now, named = [] }) {
+    // An alert is an acknowledgement of these exact claims, never delivery
+    // of the reports themselves. A newer attempt or a late commit wins.
+    return this.storage.transactionSync(() => {
+      for (const { id, n, tries, updated } of named) {
+        if (n === 0) {
+          this.sql.exec(`UPDATE reports SET state='alerted', updated=?
+            WHERE id=? AND state='sending' AND tries=? AND updated=?`, now, id, tries, updated);
+        } else {
+          this.sql.exec(`UPDATE shots SET state='alerted', updated=?
+            WHERE report=? AND n=? AND state='sending' AND tries=? AND updated=?`, now, id, n, tries, updated);
+        }
+      }
+      this.sql.exec('INSERT OR REPLACE INTO meta(name, value) VALUES(?, ?)', 'alerted', String(now));
+      return { ok: true };
+    });
   }
   // Messages posted through a webhook that has since been replaced can't be
   // deleted by the relay. They are reported daily for two weeks past their
@@ -278,10 +332,16 @@ export class GateCore {
       this.sql.exec("DELETE FROM deliveries WHERE error IN ('webhook-replaced', 'webhook-gone') AND due<?", now - 14 * DAY);
       this.sql.exec('DELETE FROM sources WHERE at<?', now - 2 * DAY);
       this.sql.exec('DELETE FROM counters WHERE day<?', dayOf(now - 2 * DAY));
-      this.sql.exec("DELETE FROM reports WHERE updated<? AND state<>'sending'", now - cfg.DUPLICATE_DAYS * DAY);
-      this.sql.exec("DELETE FROM reports WHERE updated<?", now - cfg.DUPLICATE_DAYS * DAY - DAY);
-      this.sql.exec("DELETE FROM shots WHERE updated<? AND state<>'sending'", now - cfg.DUPLICATE_DAYS * DAY);
-      this.sql.exec("DELETE FROM shots WHERE updated<?", now - cfg.DUPLICATE_DAYS * DAY - DAY);
+      // An outage has no fixed deadline. Never age out an unfinished claim
+      // before a confirmed alert names it. Keep delivered siblings too:
+      // the parent ZIP can refresh tokens for any missing screenshot.
+      const cutoff = now - cfg.DUPLICATE_DAYS * DAY;
+      this.sql.exec(`DELETE FROM reports WHERE updated<? AND state<>'sending'
+        AND (state<>'alerted' OR updated<?)
+        AND NOT EXISTS (SELECT 1 FROM shots WHERE report=reports.id AND
+          (state='sending' OR (state='alerted' AND updated>=?)))`, cutoff, cutoff - DAY, cutoff - DAY);
+      this.sql.exec(`DELETE FROM shots WHERE state<>'sending' AND (state<>'alerted' OR updated<?)
+        AND NOT EXISTS (SELECT 1 FROM reports WHERE id=shots.report)`, cutoff - DAY);
       this.sql.exec("UPDATE shots SET token=NULL WHERE token IS NOT NULL AND expires<?", now);
       this.sql.exec("DELETE FROM meta WHERE name LIKE 'hold:%' AND CAST(value AS INTEGER)<=?", now);
       // Retention test: messages already waiting (test messages, since the
