@@ -92,7 +92,8 @@ export async function discord() {
       }
       if (url.searchParams.get('wait') !== 'true') return send(204);
       const sz = step.wrongSize ? 1 : file?.length ?? 0;
-      return send(200, { id, content, attachments: file ? [{ id: '1', filename, size: sz }] : [] });
+      const reply = { id, content, embeds: payload.embeds ?? [], attachments: file ? [{ id: '1', filename, size: sz }] : [] };
+      return send(200, step.transformReply ? step.transformReply(reply) : reply);
     }
     const msg = messages.get(m[3]);
     // Real Discord answers 404 for a message it can't find through this

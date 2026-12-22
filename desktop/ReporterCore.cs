@@ -126,6 +126,10 @@ internal sealed class ReporterCore {
         };
     }
     internal ReportPackage Build(ReportDraft draft,DateTime now) {
+        // Only the in-app, text-only form accepts new feature requests.
+        // Reject other kinds before collecting any diagnostics.
+        if(draft==null || (draft.Kind!="bug" && draft.Kind!="crash"))
+            throw new ArgumentException("Choose a bug report or a crash or startup problem.");
         return ReportPackage.Build(draft,Sources(),null,now);
     }
     // Written beside the destination first, so a failed save never leaves

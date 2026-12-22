@@ -95,6 +95,161 @@ test('duplicates: same report, same ID, and independent reports', async () => {
   eq(s.g.core.one('SELECT COUNT(*) AS n FROM reports WHERE id=?', r.id).n, 0, 'duplicate record expires after 7 days');
 });
 
+// ---------------- Text-only feature requests ----------------
+function idea(body = { title: 'Route planner', details: 'Remember my waypoints.' }) {
+  const bytes = Buffer.from(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+  return { id: reportId(T0), bytes, sha: sha(bytes) };
+}
+function sendIdea(s, r, headers = {}, options = {}) {
+  return s.send(r, { ...options, headers: { 'content-type': 'application/json', ...headers } });
+}
+
+test('JSON suggestions: only the two requested strings reach the private feature channel', async () => {
+  const s = setup(), r = idea({ title: 'Route planner', details: 'Distance: 8 km\r\n\tNext: "Lazarus" 🧭' });
+  const res = await sendIdea(s, r, { 'content-type': 'application/json; charset=utf-8' });
+  eq(res.result, 'delivered', 'text delivered'); eq(res.reportId, r.id, 'ID in reply');
+  eq(res.protocol, 1, 'same protocol');
+  const m = s.posted('suggestion')[0];
+  eq(s.posted('bug').length + s.posted('crash').length, 0, 'only the feature webhook');
+  eq(m.file, null, 'no file'); eq(m.filename, null, 'no attachment name');
+  assert.deepEqual(m.payload, {
+    content: '**Feature request ' + r.id + '**', flags: 4096, allowed_mentions: { parse: [] },
+    embeds: [{ description: '```\nRoute planner\n\nDistance: 8 km\n\tNext: "Lazarus" 🧭\n```' }],
+  });
+  const repeat = await sendIdea(s, r);
+  eq(repeat.result, 'duplicate', 'retry deduplicated');
+  const changed = { ...idea(), id: r.id };
+  eq((await sendIdea(s, changed)).result, 'rejected', 'a reused ID must not claim delivery of different text');
+  eq(s.posted('suggestion').length, 1, 'sent once');
+  for (const response of [res, repeat]) ok(!('screenshotTokens' in response || 'tokenExpiresInSeconds' in response), 'no tokens');
+  eq(s.g.core.one('SELECT COUNT(*) AS n FROM shots').n, 0, 'no screenshot records');
+  ok(!s.g.calls.includes('tokens'), 'no token requests');
+  const image = await handle(shotRequest(r.id, 1, jpeg(), 'x'.repeat(43)), s.env, s.deps);
+  eq((await image.json()).code, 'token', 'cannot attach an image later');
+  const stored = ['counters','sources','reports','deliveries','shots','meta'].map(t => s.g.core.rows('SELECT * FROM ' + t));
+  ok(!/Route planner|Lazarus|203\.0\.113\.7/.test(JSON.stringify([s.logs, stored, res, repeat])), 'no user text or address stored or echoed');
+  s.t += 90 * DAY - 1;
+  eq((await s.run()).deleted, 0, 'retained before deadline');
+  s.t++;
+  eq((await s.run()).deleted, 1, 'text follows normal retention');
+  eq(s.posted('suggestion').length, 0, 'text deleted');
+});
+
+test('JSON suggestions: identical ideas from two players keep separate IDs', async () => {
+  const s = setup(), first = idea(), second = idea();
+  eq((await sendIdea(s, first)).result, 'delivered', 'first suggestion');
+  eq((await sendIdea(s, second, {}, { ip: '192.0.2.2' })).result, 'delivered', 'independent suggestion');
+  eq((await sendIdea(s, second)).result, 'duplicate', 'retry of the second suggestion');
+  eq(s.posted('suggestion').length, 2, 'two distinct receipts');
+});
+
+test('JSON suggestions: full text fits even when every UTF-16 unit needs escaping', async () => {
+  const s = setup();
+  const title = 'A'.repeat(100), details = '🧭'.repeat(1500);
+  const raw = '{"details":"' + '\\ud83e\\udded'.repeat(1500) + '","title":"' + '\\u0041'.repeat(100) + '"}';
+  eq((await sendIdea(s, idea(raw))).result, 'delivered', 'max lengths, escaped bytes');
+  const m = s.posted('suggestion')[0];
+  eq(m.payload.embeds[0].description, '```\n' + title + '\n\n' + details + '\n```', 'no clipping');
+  const attack = idea({ title: '``` @everyone', details: '\n```\n# Heading\n@here <@&123> [masked](https://example.invalid)\n' + '`'.repeat(2900) });
+  eq((await sendIdea(s, attack)).result, 'delivered', 'punctuation handled safely');
+  const p = s.posted('suggestion')[1].payload;
+  const d = p.embeds[0].description;
+  ok(d.startsWith('```\n') && d.endsWith('\n```') && !/[`@]/.test(d.slice(4,-4)), 'no player-controlled fence or mentions');
+  ok(d.length <= 4096 && p.content.length <= 2000, 'within Discord limits');
+  assert.deepEqual(p.allowed_mentions, { parse: [] });
+});
+
+test('JSON suggestions: reject malformed bytes, duplicate or extra keys and invalid text', async () => {
+  const s = setup({ SOURCE_ATTEMPTS_HOUR: '100' });
+  const good = { title: 'A', details: 'B' };
+  const bad = [null, [], [good], true, 2, '{}', '{', JSON.stringify(good) + ' {}', '\ufeff' + JSON.stringify(good),
+    Buffer.concat([Buffer.from('{"title":"A","details":"'), Buffer.from([0xc0,0xaf]), Buffer.from('"}')]),
+    '{"title":"A","details":"B","title":"C"}', '{"title":"A","deta\\u0069ls":"B","details":"C"}',
+    { title: 'A' }, { details: 'B' }, { title: 'A', description: 'B' }, { ...good, kind: 'bug' },
+    { ...good, screenshots: [] }, { ...good, files: [] }, { ...good, client: {} }, { ...good, ['__proto__']: null },
+    ...[null, 5, ['a'], {}, '', ' ', '\n', 'x\nY', 'x\r', 'x\t', 'x\u2028y', 'x\u2029y', 'x'.repeat(101)]
+      .map(title => ({ ...good, title })),
+    ...[null, false, ['b'], {}, '', '\r\n \t', '\u200b', 'y\0', 'y\x1f', 'y\x7f', 'y\x85', 'y\u202e', 'y\ud800', 'y'.repeat(3001)]
+      .map(details => ({ ...good, details }))];
+  for (const [i, input] of bad.entries()) eq((await sendIdea(s, idea(input))).status, 400, 'reject invalid body ' + i);
+  eq(s.g.calls.filter(c => c === 'admit').length, bad.length, 'malformed requests still count');
+  ok(!s.g.calls.includes('reserve'), 'no claim for malformed suggestions');
+  eq(s.posted('suggestion').length, 0, 'no malformed deliveries');
+});
+
+test('JSON suggestions: protocol, MIME, headers, hash, stream and feature gate checks', async () => {
+  const s = setup({ PROTOCOLS: '1,2' }), r = idea();
+  for (const [headers, status] of [
+    [{ 'watchkeeper-protocol': '2' }, 426], [{ 'watchkeeper-protocol': '01' }, 426],
+    [{ 'watchkeeper-client': null }, 400], [{ 'watchkeeper-report-id': 'invalid' }, 400],
+    [{ 'watchkeeper-report-sha256': null }, 400], [{ 'watchkeeper-report-sha256': 'f'.repeat(64) }, 400],
+    [{ 'content-type': 'application/json; charset=utf-16' }, 415], [{ 'content-type': 'text/plain' }, 415],
+    [{ 'content-encoding': 'gzip' }, 415], [{ 'watchkeeper-screenshot': '1' }, 415],
+    [{ 'watchkeeper-upload-token': 'x'.repeat(43) }, 415], [{ 'content-length': null }, 411],
+    [{ 'transfer-encoding': 'chunked' }, 411], [{ 'content-length': '20481' }, 413],
+    [{ 'content-length': String(r.bytes.length - 1) }, 400],
+  ]) eq((await sendIdea(s, r, headers)).status, status, 'reject ' + JSON.stringify(headers));
+  eq((await sendIdea(s, r, {}, { url: 'https://relay.test/v1/screenshots' })).status, 415, 'wrong route');
+  eq((await sendIdea(s, report(T0, { kind: 'suggestion' }))).status, 400, 'no ZIP as JSON');
+  eq((await s.send(r)).status, 400, 'no JSON as ZIP');
+  eq((await sendIdea(setup({ MAX_UPLOAD_BYTES: 1024 }), idea({ title: 'A', details: 'B'.repeat(1024) }))).status, 413, 'configured byte cap');
+  eq((await sendIdea(setup({ RELAY_ENABLED: 'false' }), r)).result, 'disabled', 'emergency off');
+  eq((await sendIdea(setup({ DISCORD_WEBHOOK_FEATURE: undefined }), r)).result, 'unavailable', 'no fallback to bugs');
+  eq((await sendIdea(setup({}, { fail: name => name === 'reserve' }), r)).code, 'gate', 'storage fails closed');
+  eq(s.posted('suggestion').length, 0, 'no delivery');
+});
+
+test('JSON suggestions: normalized Discord replies still deduplicate and expire', async () => {
+  for (const transformReply of [
+    m => ({ ...m, embeds: [{ description: m.embeds[0].description.replace('planner', 'Planner') }] }),
+    m => ({ ...m, content: m.content.replaceAll('*', '') }),
+    m => ({ id: m.id }),
+  ]) {
+    const s = setup(), r = idea();
+    const results = [];
+    for (let i = 0; i < 3; i++) {
+      const step = { transformReply };
+      D.script.push(step);
+      results.push((await sendIdea(s, r)).result);
+      if (D.script[0] === step) D.script.shift(); // duplicate never reached Discord
+    }
+    eq(results.join(), 'delivered,duplicate,duplicate', 'acknowledge and deduplicate by ID');
+    eq(s.posted('suggestion').length, 1, 'only one delivery after three tries');
+    s.t += 90 * DAY - 1;
+    eq((await s.run()).deleted, 0, 'keep message until retention deadline');
+    s.t++;
+    eq((await s.run()).deleted, 1, 'delete the acknowledged message at 90 days');
+    s.t += DAY;
+    eq(s.posted('suggestion').length, 0, 'no abandoned messages after 91 days');
+  }
+});
+
+test('JSON suggestions: invalid or missing Discord message IDs never confirm delivery', async () => {
+  for (const id of [undefined, 'bad', '000000000000000000', 123456789012345678, ['123456789012345678'], '18446744073709551616']) {
+    const s = setup();
+    D.script.push({ status: 200, body: { id } });
+    eq((await sendIdea(s, idea())).result, 'uncertain', 'cannot track malformed ID');
+  }
+});
+
+test('JSON suggestions: shared limits with ZIPs and uncertain webhook responses', async () => {
+  const s = setup({ DAILY_LIMIT_FEATURE: '1' });
+  eq((await sendIdea(s, idea())).result, 'delivered', 'text first');
+  eq((await s.send(report(T0, { kind: 'suggestion' }))).result, 'limited', 'legacy feature ZIP shares cap');
+  eq((await sendIdea(s, idea({ title: 'More', details: 'B' }))).status, 429, 'feature cap');
+  const a = setup({ SOURCE_ATTEMPTS_HOUR: '1' });
+  eq((await sendIdea(a, idea('{}'))).result, 'rejected', 'invalid text attempt');
+  eq((await sendIdea(a, idea())).code, 'source', 'attempt counted');
+  const b = setup({ SOURCE_HOUR: '1' });
+  eq((await b.send(report(T0))).result, 'delivered', 'legacy bug delivered');
+  eq((await sendIdea(b, idea())).code, 'source', 'shared source limit');
+  const c = setup(), r = idea();
+  D.script.push({ status: 200, body: { attachments: [] } });
+  eq((await sendIdea(c, r)).result, 'uncertain', 'malformed reply cannot prove delivery');
+  eq((await sendIdea(c, r)).result, 'delivered', 'retry');
+  ok(c.posted('suggestion')[0].content.includes('(resent)'), 'retry marked');
+});
+
 // ---------------- Concurrency ----------------
 test('concurrent copies of one report post once', async () => {
   const s = setup();

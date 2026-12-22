@@ -4,8 +4,13 @@
 
 const HOOK = /^https:\/\/(?:discord\.com|discordapp\.com)\/api\/webhooks\/\d{17,21}\/[A-Za-z0-9_-]{40,100}$/;
 const TEST_HOOK = /^http:\/\/127\.0\.0\.1:\d{2,5}\/api\/webhooks\/\d{17,21}\/[A-Za-z0-9_-]{40,100}$/;
-const SNOWFLAKE = /^\d{17,21}$/;
-const FLAGS = 4 | 4096;   // SUPPRESS_EMBEDS | SUPPRESS_NOTIFICATIONS
+// Discord sends these unsigned 64-bit values as strings. A JSON number
+// could be rounded and leave us with the wrong ID for scheduled deletion.
+function messageId(id) {
+  return typeof id === 'string' && /^[1-9]\d{16,19}$/.test(id) && BigInt(id) <= 0xffffffffffffffffn;
+}
+const QUIET = 4096;   // SUPPRESS_NOTIFICATIONS
+const FLAGS = 4 | QUIET;   // Also suppress embeds on messages with files.
 const NO_MENTIONS = { parse: [] };
 
 // Only real Discord webhooks are accepted. A local fake is allowed only
@@ -27,27 +32,43 @@ async function json(res) {
   try { return await res.json(); } catch { return null; }
 }
 
-// Posts one report. Returns:
-//   delivered  - Discord saved it (message ID and attachment size checked)
+export function deliver(hook, content, filename, bytes, cfg, type = 'application/zip') {
+  return post(hook, cfg, { content, flags: FLAGS, attachments: [{ id: 0, filename }] }, { filename, bytes, type });
+}
+
+export function deliverSuggestion(hook, { content, description }, cfg) {
+  return post(hook, cfg, { content, flags: QUIET, embeds: [{ description }] }, null);
+}
+
+// Posts one message. Returns:
+//   delivered  - Discord returned the saved message ID and any expected file
 //   failed     - Discord certainly did not save it (4xx, 429)
 //   gone       - the webhook no longer exists (404/401)
 //   uncertain  - no answer, timeout or 5xx: it may or may not be posted
 // It retries once, and only after a short 429, which by definition was
 // not saved, so a retry can never post a report twice.
-export async function deliver(hook, content, filename, bytes, cfg, type = 'application/zip') {
+async function post(hook, cfg, payload, file) {
+  const data = JSON.stringify({ ...payload, allowed_mentions: NO_MENTIONS });
   for (let attempt = 0; attempt < 2; attempt++) {
-    const form = new FormData();
-    form.append('payload_json', JSON.stringify({ content, allowed_mentions: NO_MENTIONS, flags: FLAGS,
-      attachments: [{ id: 0, filename }] }));
-    form.append('files[0]', new Blob([bytes], { type }), filename);
+    let init;
+    if (file) {
+      const form = new FormData();
+      form.append('payload_json', data);
+      form.append('files[0]', new Blob([file.bytes], { type: file.type }), file.filename);
+      init = { method: 'POST', body: form };
+    } else {
+      init = { method: 'POST', headers: { 'content-type': 'application/json' }, body: data };
+    }
     let res;
-    try { res = await call(hook + '?wait=true', { method: 'POST', body: form }, cfg); }
+    try { res = await call(hook + '?wait=true', init, cfg); }
     catch (e) { return { state: 'uncertain', code: e?.name === 'TimeoutError' ? 'discord-timeout' : 'discord-network' }; }
     if (res.status === 200) {
       const m = await json(res);
       const a = m?.attachments?.[0];
-      if (m && SNOWFLAKE.test(String(m.id)) && a && a.size === bytes.length && a.filename === filename)
-        return { state: 'delivered', message: String(m.id) };
+      // With wait=true Discord returns the created message. It can normalize
+      // text, so comparing the echo would lose both deduplication and expiry.
+      if (messageId(m?.id) && (!file || (a?.size === file.bytes.length && a.filename === file.filename)))
+        return { state: 'delivered', message: m.id };
       return { state: 'uncertain', code: 'discord-reply' };
     }
     if (res.status === 429) {
@@ -73,7 +94,7 @@ export async function deliver(hook, content, filename, bytes, cfg, type = 'appli
 // Returns deleted, kept, wait (rate limited) or error:<code>.
 const KEPT_NOTE = '\n_Diagnostic ZIP removed after the retention period. This pinned summary was kept._';
 export async function expire(hook, message, cfg, alwaysDelete = false) {
-  if (!SNOWFLAKE.test(message)) return 'error:bad-id';
+  if (!messageId(message)) return 'error:bad-id';
   const url = hook + '/messages/' + message;
   let res;
   if (alwaysDelete) return remove(url, cfg);

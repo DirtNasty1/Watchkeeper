@@ -12,6 +12,14 @@ Copy the exact tested release link from [Watchkeeper releases](https://github.co
 
 ## Receive player feedback
 
+### Beta 11.1 rollout
+
+1. Run the offline relay and Windows submission tests. Check both text-only suggestions and ZIP reports from earlier clients.
+2. **A plain deploy disables all reporting.** Once approved, deploy the relay first from `relay/` with `npx wrangler deploy --var RELAY_ENABLED:true`. Use the existing URL and storage. Pass no other overrides. Verify that reporting is enabled and retention is 90 days in the deployment output. See the [relay guide](relay/README.md).
+3. Before publishing the app, confirm that the deployed relay accepts text suggestions and legacy ZIPs. Get approval before sending any real test messages. Keep both formats enabled if the app is rolled back. An older relay rejects text suggestions, and the app never substitutes a diagnostic ZIP.
+
+### Public reports and notifications
+
 Players can submit public reports to [Watchkeeper Issues](https://github.com/DirtNasty1/Watchkeeper/issues). Titles begin with `[Bug]` or `[Suggestion]`. On the repository page choose **Watch → Custom → Issues**, then apply the selection. In [notification settings](https://github.com/settings/notifications), enable email for watched repositories if you want email alerts. That delivery preference applies to other watched repositories too. Reports copied to Discord only arrive if the player sends the copy there.
 
 ## Make a draft

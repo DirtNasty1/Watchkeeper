@@ -1,13 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
-// Keep separate drafts for this session. The only data requested is the
-// installed build number from Watchkeeper's local metadata endpoint.
+// Keep separate drafts for this session. Only bug reports use the diagnostic
+// builder. A private suggestion is a separate, text-only request.
+function newSuggestionId(){
+ const alphabet='0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+ const date=new Date().toISOString().slice(2,10).replace(/-/g,'');
+ const random=crypto.getRandomValues(new Uint8Array(6));
+ return 'WK-'+date+'-'+Array.from(random,x=>alphabet[x&31]).join('');
+}
 function makeFeedback({$,modal,icon,context}){
+ const invalidSuggestionText=/[\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ud800-\udfff]/u;
+ const visibleText=/[^\s\p{Default_Ignorable_Code_Point}]/u;
  const drafts={
   bug:{title:'',details:'',level:'standard'},
-  suggestion:{title:'',details:'',level:'basic'}
+  suggestion:{title:'',details:''}
  };
- let kind='bug';
+ // Remember only the last eight attempted suggestions in this app session.
+ // Editing, clearing or reopening the form resets consent. Restoring the
+ // exact same text recovers its request ID and delivery state, never a tick.
+ const recentSuggestions=[];
+ // A temporary host error must never turn a private draft into a GitHub link.
+ let kind='bug',privateSuggestions=false;
  return async function openFeedback(){
   modal('Feedback',`
    <div id="feedbackBody">
@@ -48,7 +61,15 @@ function makeFeedback({$,modal,icon,context}){
      </div>
      <div class="feedbackActions"><button id="reportSend" class="primary" hidden disabled>Send report</button><button id="reportSave" class="primary">Save ZIP</button><button id="reportBack" class="sectionlink">Close preview</button></div>
     </div>
-    <p class="feedbackPrivacy">Opening the draft sends your text and app version to GitHub. Sign in there to review and submit it publicly. Leave out personal details, logs and save files.</p>
+    <div id="suggestionBox" hidden>
+     <p class="feedbackPrivacy">Your idea goes to the developers’ private Discord channel. No files, screenshots or diagnostics are attached. Leave out personal details.</p>
+     <details><summary>How suggestions are handled</summary>
+      <p>Cloudflare sees your IP address and app version. The relay keeps a scrambled address for two days to limit abuse. Discord receives your text and a random request ID. Suggestions are deleted after 90 days unless pinned. Ask for earlier removal using your ID.</p>
+     </details>
+     <label><input type="checkbox" id="suggestionConsent" disabled> I agree to send the feature name and description above.</label>
+     <button id="suggestionSend" class="primary" disabled>Send suggestion</button>
+    </div>
+    <p class="feedbackPrivacy" id="feedbackGitHubPrivacy">Opening the draft sends your text and app version to GitHub. Sign in there to review and submit it publicly. Leave out personal details, logs and save files.</p>
     <div class="feedbackActions">
      <a id="feedbackGitHub" class="primary" role="link" target="_blank" rel="noopener noreferrer">Open on GitHub ${icon('external')}</a>
      <button id="feedbackCopy" class="secondary">${icon('copy')}Copy for Discord</button>
@@ -61,15 +82,31 @@ function makeFeedback({$,modal,icon,context}){
   const bug=$('#feedbackKindBug'),suggestion=$('#feedbackKindSuggestion');
   const link=$('#feedbackGitHub'),copy=$('#feedbackCopy'),clear=$('#feedbackClear');
   const status=$('#feedbackStatus'),fallback=$('#feedbackFallback');
+  const suggestionBox=$('#suggestionBox'),ideaConsent=$('#suggestionConsent'),ideaSend=$('#suggestionSend');
   const level=$('#reportLevel'),reportBox=$('#reportBox'),reportView=$('#reportView');
   const previewButton=$('#reportPreview'),save=$('#reportSave');
   const send=$('#reportSend'),consent=$('#reportConsent'),sendBox=$('#reportSendBox');
   const shotBox=$('#reportShotBox'),capture=$('#reportCapture'),attach=$('#reportAttach');
   let version='',loading=true,prepared=null,undo=null,report=null,busy=false,ticket=0,canSend=false,sent=false,arrived=false;
-  let shots=[],maxShots=3,shotBusy=false;
+  let shots=[],maxShots=3,shotBusy=false,shotsLoaded=false;
+  let canReport=false,canSuggest=false,canAttach=false;
   const active=()=>$('#dialog').open && $('#feedbackBody')===body;
   function message(text){
    if(status.textContent!==text)status.textContent=text;
+  }
+  function syncSuggestion(){
+   const draft=drafts.suggestion;
+   const enabled=canSuggest&&kind==='suggestion';
+   suggestionBox.hidden=!enabled;
+   link.hidden=$('#feedbackGitHubPrivacy').hidden=kind==='suggestion'&&(privateSuggestions||loading);
+   const pending=kind==='suggestion'&&!!draft.pending;
+   title.readOnly=details.readOnly=pending;
+   clear.disabled=pending||(!undo&&!title.value&&!details.value);
+   ideaConsent.disabled=!enabled||!prepared||pending||!!draft.sent||!!draft.exhausted;
+   if(ideaConsent.disabled)ideaConsent.checked=false;
+   ideaSend.disabled=ideaConsent.disabled||!ideaConsent.checked;
+   ideaSend.textContent=pending?'Sending…':draft.sent?'Sent':draft.exhausted?'Retry limit reached':
+    draft.id?'Try again':'Send suggestion';
   }
   function refresh(){
    prepared=null;
@@ -80,22 +117,38 @@ function makeFeedback({$,modal,icon,context}){
    copy.disabled=true;
    closePreview();
    clear.textContent=undo?'Undo clear':'Clear draft';
-   clear.disabled=!undo && !title.value && !details.value;
+   ideaConsent.checked=false;
+   syncSuggestion();
    $('#feedbackCount').textContent=details.value.length+' / 3000';
    if(loading)return message('Reading the installed version…');
    if(!title.value.trim() || !details.value.trim())return message('Complete both fields to share your draft.');
    try{
+    if(kind==='suggestion'&&canSuggest&&(/[\x00-\x1f\u2028\u2029]/.test(title.value)||
+       invalidSuggestionText.test(title.value)||invalidSuggestionText.test(details.value)))
+     throw Error('Remove hidden control characters or incomplete symbols from your suggestion.');
+    if(kind==='suggestion'&&canSuggest&&(!visibleText.test(title.value)||!visibleText.test(details.value)))
+     throw Error('Enter visible text in both fields.');
     prepared=WatchkeeperFeedback.prepare(kind,title.value,details.value,version);
+    copy.disabled=false;
+    if(kind==='suggestion'&&privateSuggestions){
+     prepared={text:'[Suggestion] '+title.value+'\n\n'+details.value};
+     syncSuggestion();
+     if(!canSuggest)return message(drafts.suggestion.sent?drafts.suggestion.message:
+      'Private sending is unavailable. Reopen Feedback to try again or copy your idea.');
+     return message(drafts.suggestion.message||'Review your text before sending.');
+    }
     link.href=prepared.url || 'https://github.com/DirtNasty1/Watchkeeper/issues/new';
     link.ariaDisabled='false';
-    copy.disabled=false;
-    previewButton.disabled=busy;
+    previewButton.disabled=kind!=='bug'||busy||shotBusy;
     message(prepared.url?'Review the draft on GitHub or paste a copy into Discord.':
      'This draft is too long for a link. Copy it first, then paste it on GitHub or Discord.');
    }catch(error){message(error.message)}
   }
   function show(){
    const issue=kind==='bug';
+   reportBox.hidden=!issue||!canReport;
+   shotBox.hidden=!issue||!canAttach;
+   if(issue&&canAttach)loadShots();
    bug.ariaPressed=String(issue);
    suggestion.ariaPressed=String(!issue);
    $('#feedbackTitleLabel').textContent=issue?'Bug summary':'Feature name';
@@ -104,8 +157,9 @@ function makeFeedback({$,modal,icon,context}){
    details.placeholder=issue?'Which view were you using? Describe what you did, what you expected and what happened instead.':'Describe what you would like Watchkeeper to do and when you would use it.';
    title.value=drafts[kind].title;
    details.value=drafts[kind].details;
-   level.value=drafts[kind].level;
+   if(issue)level.value=drafts.bug.level;
    refresh();
+   if(!issue&&drafts.suggestion.pending)watchSuggestion(drafts.suggestion);
   }
   function choose(next){
    if(kind===next)return;
@@ -116,11 +170,52 @@ function makeFeedback({$,modal,icon,context}){
   bug.onclick=()=>choose('bug');
   suggestion.onclick=()=>choose('suggestion');
   title.oninput=details.oninput=()=>{
+   if(!active())return;
+   if(drafts[kind].pending)return show();
    undo=null;
-   drafts[kind]={title:title.value,details:details.value,level:level.value};
+   if(title.value!==drafts[kind].title||details.value!==drafts[kind].details){
+    const fields={title:title.value,details:details.value};
+    drafts[kind]=kind==='bug'?{...fields,level:level.value}:
+     recentSuggestions.find(d=>d.title===fields.title&&d.details===fields.details)??fields;
+   }
    refresh();
   };
-  level.onchange=()=>{drafts[kind].level=level.value;refresh()};
+  level.onchange=()=>{if(kind==='bug'){drafts.bug.level=level.value;refresh()}};
+  async function submitSuggestion(draft){
+   try{
+    const data=await post('/api/report/suggestion',{
+     title:draft.title,details:draft.details,id:draft.id,consent:true
+    },0);
+    draft.sent=data.sent===true;
+    draft.exhausted=!draft.sent&&data.code==='too-many-tries';
+    draft.message=data.message||(draft.sent?'Suggestion sent.':
+     draft.exhausted?'Retry limit reached. Copy your suggestion to share it manually.':
+     data.code==='busy'?'Another report is sending. This suggestion was not sent. Try again when it finishes.':
+     'Could not confirm delivery. Try again.');
+   }catch{
+    draft.message='Could not confirm delivery. Try again or copy your suggestion.';
+   }finally{draft.pending=null}
+  }
+  async function watchSuggestion(draft){
+   await draft.pending;
+   if(active()&&kind==='suggestion'&&drafts.suggestion===draft)refresh();
+  }
+  ideaConsent.onchange=syncSuggestion;
+  ideaSend.onclick=async()=>{
+   const draft=drafts.suggestion;
+   if(!active()||kind!=='suggestion'||!canSuggest||!prepared||!ideaConsent.checked||
+     ideaConsent.disabled||draft.pending||draft.sent||draft.exhausted||title.value!==draft.title||details.value!==draft.details)return;
+   try{draft.id??=newSuggestionId()}
+   catch{message('Cannot create a request ID. Copy your suggestion instead.');return}
+   const previous=recentSuggestions.indexOf(draft);
+   if(previous!==-1)recentSuggestions.splice(previous,1);
+   recentSuggestions.unshift(draft);
+   if(recentSuggestions.length>8)recentSuggestions.pop();
+   draft.message='Sending suggestion…';
+   draft.pending=submitSuggestion(draft);
+   refresh();
+   await watchSuggestion(draft);
+  };
   // A preview belongs to one draft. Editing the draft discards it.
   function closePreview(){
    ticket++;
@@ -156,9 +251,18 @@ function makeFeedback({$,modal,icon,context}){
    }));
   }
   function drawShots(){
+   if(!active()||kind!=='bug')return;
    shotList($('#reportShots'),shots,async x=>{await removeShot(x)});
    $('#reportShotCount').textContent=shots.length+' / '+maxShots;
    capture.disabled=attach.disabled=shotBusy||busy||shots.length>=maxShots;
+  }
+  async function loadShots(){
+   if(shotsLoaded){drawShots();return}
+   shotsLoaded=true;
+   try{
+    const r=await fetch('/api/report/shots',{cache:'no-store',signal:AbortSignal.timeout(3000)});
+    if(r.ok)useShots(await r.json());
+   }catch{ /* The bug preview remains authoritative for attachments. */ }
   }
   function useShots(data){
    if(Array.isArray(data.shots))shots=data.shots;
@@ -185,20 +289,22 @@ function makeFeedback({$,modal,icon,context}){
    consent.disabled=consentLocked && !(arrived && !sent);
    send.disabled=true;
    save.disabled=busy;
+   previewButton.disabled=kind!=='bug'||busy||!prepared;
    drawShots();
   }
   async function removeShot(x,again){
-   if(shotBusy||busy)return;
+   if(!active()||kind!=='bug'||shotBusy||busy)return;
    shotChange();
    try{useShots(await post('/api/report/shots/remove',{sha256:x.sha256}))}
-   catch(error){message(error.message)}
+   catch(error){if(active()&&kind==='bug')message(error.message)}
    finally{shotDone()}
+   if(!active()||kind!=='bug')return;
    // A new report without it: consent is asked again.
    closePreview();refresh();
    if(again&&prepared)previewButton.onclick();
   }
   capture.onclick=async()=>{
-   if(shotBusy||busy)return;
+   if(!active()||kind!=='bug'||shotBusy||busy)return;
    shotChange();
    const dialog=$('#dialog');
    message('Capturing the Watchkeeper window\u2026');
@@ -206,21 +312,25 @@ function makeFeedback({$,modal,icon,context}){
    dialog.classList.add('capturing');
    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(r,120))));
    try{
+    if(!active()||kind!=='bug')return;
     const data=await post('/api/report/shots/capture',{});
     dialog.classList.remove('capturing');
-    useShots(data);closePreview();refresh();
+    useShots(data);
+    if(!active()||kind!=='bug')return;
+    closePreview();refresh();
     message('Screenshot added. Check it below; remove it if it shows anything you don\u2019t want to share.');
-   }catch(error){dialog.classList.remove('capturing');message(error.message)}
+   }catch(error){if(active()&&kind==='bug')message(error.message)}
    finally{dialog.classList.remove('capturing');shotDone()}
   };
   attach.onclick=async()=>{
-   if(shotBusy||busy)return;
+   if(!active()||kind!=='bug'||shotBusy||busy)return;
    shotChange();
    try{
     const before=shots.length;
     useShots(await post('/api/report/shots/attach',{},0));
+    if(!active()||kind!=='bug')return;
     if(shots.length!==before){closePreview();refresh();message('Screenshot added. It was resized and its hidden details (such as location and camera data) were removed.')}
-   }catch(error){message(error.message)}
+   }catch(error){if(active()&&kind==='bug')message(error.message)}
    finally{shotDone()}
   };
   // Saving and attaching wait for a Windows file dialog, which may stay open
@@ -235,7 +345,7 @@ function makeFeedback({$,modal,icon,context}){
    return data;
   }
   previewButton.onclick=async()=>{
-   if(!prepared||busy||shotBusy)return;
+   if(!active()||kind!=='bug'||!prepared||busy||shotBusy)return;
    // Every preview is a new report with a new ID: the earlier one, and the
    // consent given for it, are discarded before anything new is collected.
    closePreview();
@@ -272,12 +382,12 @@ function makeFeedback({$,modal,icon,context}){
     if(active()&&mine===ticket)message(error.message);
    }finally{
     busy=false;
-    if(active()&&prepared)previewButton.disabled=false;
+    if(active()&&kind==='bug'&&prepared)previewButton.disabled=false;
     drawShots();
    }
   };
   save.onclick=async()=>{
-   if(!report||busy||shotBusy)return;
+   if(!active()||kind!=='bug'||!report||busy||shotBusy)return;
    const mine=ticket,id=report.id;
    busy=true;save.disabled=true;
    try{
@@ -285,13 +395,17 @@ function makeFeedback({$,modal,icon,context}){
     if(active()&&mine===ticket)message(data.status==='saved'?'Saved '+data.file+' to '+data.folder+'. Report ID: '+id:'The report was not saved.');
    }catch(error){
     if(active()&&mine===ticket)message(error.message);
-   }finally{busy=false;save.disabled=false}
+   }finally{
+    busy=false;save.disabled=false;
+    if(active()&&kind==='bug'&&prepared)previewButton.disabled=false;
+    drawShots();
+   }
   };
   consent.onchange=()=>{send.disabled=!consent.checked||busy||shotBusy||sent};
   // Sends the previewed ZIP. The host refuses without the consent flag and
   // reaches the network only here; saving keeps working whatever happens.
   send.onclick=async()=>{
-   if(!report||busy||shotBusy||sent||!consent.checked)return;
+   if(!active()||kind!=='bug'||!report||busy||shotBusy||sent||!consent.checked)return;
    const mine=ticket,id=report.id;
    busy=true;send.disabled=true;save.disabled=true;consent.disabled=true;
    send.textContent='Sending\u2026';
@@ -307,6 +421,8 @@ function makeFeedback({$,modal,icon,context}){
     if(active()&&mine===ticket)message(error.message+' You can still save the ZIP.');
    }finally{
     busy=false;save.disabled=false;
+    if(active()&&kind==='bug'&&prepared)previewButton.disabled=false;
+    drawShots();
     if(active()&&mine===ticket){
      consent.disabled=sent||arrived;
      send.textContent=sent?'Sent':arrived?'Try again (screenshots)':'Try again';
@@ -316,8 +432,9 @@ function makeFeedback({$,modal,icon,context}){
   };
   $('#reportBack').onclick=()=>{closePreview();refresh()};
   clear.onclick=()=>{
+   if(!active()||drafts[kind].pending)return;
    if(undo){drafts[kind]=undo;undo=null}
-   else{undo=drafts[kind];drafts[kind]={title:'',details:''}}
+   else{undo=drafts[kind];drafts[kind]={title:'',details:'',...(kind==='bug'?{level:'standard'}:{})}}
    show();
    title.focus();
   };
@@ -326,11 +443,12 @@ function makeFeedback({$,modal,icon,context}){
    if(!draft)return;
    try{
     await navigator.clipboard.writeText(draft.text);
-    if(active() && prepared===draft)status.textContent=draft.url?
+    if(active() && prepared===draft)status.textContent=draft.url||kind==='suggestion'?
      'Copied. Paste it into Discord when you’re ready.':'Copied. Open GitHub and paste it into the blank issue, or paste it into Discord.';
    }catch{
     if(!active() || prepared!==draft)return;
-    status.textContent='Press Ctrl+C to copy the selected text, then paste it into GitHub or Discord.';
+    status.textContent=kind==='suggestion'&&canSuggest?'Press Ctrl+C to copy the selected text for Discord.':
+     'Press Ctrl+C to copy the selected text, then paste it into GitHub or Discord.';
     fallback.value=draft.text;
     fallback.hidden=false;
     fallback.focus();
@@ -351,11 +469,13 @@ function makeFeedback({$,modal,icon,context}){
    if(typeof WatchkeeperReport==='object'){
     const response=await fetch('/api/report/info',{cache:'no-store',signal:AbortSignal.timeout(3000)});
     const info=response.ok?await response.json():null;
-    if(info&&Array.isArray(info.levels))reportBox.hidden=false;
-    if(info&&info.screenshots===true){
-     shotBox.hidden=false;
-     try{const r=await fetch('/api/report/shots',{cache:'no-store',signal:AbortSignal.timeout(3000)});if(r.ok)useShots(await r.json())}catch{}
-    }
+    if(!active())return;
+    canReport=Array.isArray(info?.levels);
+    canAttach=info?.screenshots===true;
+    canSuggest=info?.send===true&&info.suggestions===true;
+    if(canSuggest)privateSuggestions=true;
+    if(kind==='bug'&&canAttach)await loadShots();
+    if(!active())return;
     if(info&&info.send===true){
      canSend=true;
      sendBox.hidden=false;
@@ -367,6 +487,6 @@ function makeFeedback({$,modal,icon,context}){
   if(!active())return;
   loading=false;
   $('#feedbackVersion').textContent=version?'v'+version:'Version unavailable';
-  refresh();
+  show();
  };
 }

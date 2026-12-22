@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Checks a whole report: ZIP structure, every entry, and report.json against
-// the entries. Then builds the Discord message text. Nothing from the
-// client is trusted; the request headers are only compared with the ZIP.
+// Checks ZIP reports and text-only suggestions. Client-supplied JSON is
+// never passed directly to Discord.
 import { readDirectory, inflate, Rejected } from './zip.js';
 import { KINDS } from './config.js';
 
@@ -18,6 +17,41 @@ const DAY = 86400000;
 export async function sha256Hex(bytes) {
   const d = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   return Array.from(d, b => b.toString(16).padStart(2, '0')).join('');
+}
+
+// A separate, closed schema. No diagnostics, files or screenshot claims.
+// ignoreBOM preserves a leading BOM so JSON.parse will reject it.
+export function checkSuggestion(bytes, id) {
+  let text, value;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    value = JSON.parse(text);
+  } catch { fail('json-parse'); }
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      !Object.hasOwn(value, 'title') || !Object.hasOwn(value, 'details') || Object.keys(value).length !== 2)
+    fail('json-shape');
+  const { title, details } = value;
+  // JSON.parse silently merges duplicate names. In valid JSON every colon
+  // outside a quoted string introduces one member, including escaped names.
+  const members = text.replace(/"(?:[^"\\]|\\.)*"/g, '').match(/:/g);
+  if (members?.length !== 2) fail('json-shape');
+  const valid = (s, limit) => typeof s === 'string' && s.length <= limit &&
+    /[^\s\p{Default_Ignorable_Code_Point}]/u.test(s) &&
+    !CONTROL.test(s) && !/[\u0080-\u009f\p{Bidi_Control}\p{Surrogate}]/u.test(s);
+  if (!valid(title, 100) || /[\t\r\n\u2028\u2029]/.test(title)) fail('json-title');
+  if (!valid(details, 3000)) fail('json-details');
+  return { id, kind: 'suggestion', title, details, screenshots: [] };
+}
+
+// A code block keeps links and Markdown inert without doubling the size of
+// punctuation-heavy suggestions. Keep the heading outside the player's text.
+export function suggestionMessage(r, resent) {
+  const body = (r.title + '\n\n' + r.details).replace(/\r\n?/g, '\n')
+    .replace(/`/g, '\u02cb').replace(/@(?=everyone|here|[!&]?\d)/gi, '\uff20');
+  return {
+    content: `**${resent ? '(resent) ' : ''}${KINDS.suggestion.label} ${r.id}**`,
+    description: '```\n' + body + '\n```',
+  };
 }
 
 export async function checkReport(bytes, headerId, cfg, now) {

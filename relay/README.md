@@ -25,7 +25,7 @@ from `wrangler.toml`. Check the variables the deploy prints.
 | `src/relay.js` | Protocol 1 request handling and the retention run (every 15 minutes) |
 | `src/zip.js` | Strict ZIP reader; inflates behind byte limits |
 | `src/image.js` | Screenshot check: baseline JFIF JPEG, no metadata, size limits (never decodes pixels) |
-| `src/report.js` | `report.json` checks, Discord message text |
+| `src/report.js` | ZIP manifest checks, text-only suggestion checks and Discord message formatting |
 | `src/gate.js` | The Durable Object's logic: limits, duplicates, retention records |
 | `src/discord.js` | Webhook calls: post, delete or trim, alert |
 | `src/config.js` | Variables with defaults and hard ceilings |
@@ -34,6 +34,56 @@ from `wrangler.toml`. Check the variables the deploy prints.
 | `test/test-relay.mjs` | Relay test suite (Node, no network) |
 | `test/fake.mjs` | Test doubles: Durable Object storage on node:sqlite, simulated Discord on 127.0.0.1, ZIP writer |
 | `test/dev-server.mjs` | Runs the relay locally for the client tests |
+
+## Text-only suggestions (local preview)
+
+This protocol 1 addition is for review. Deploying the updated relay is a
+separate step. Older relays may return HTTP 415. A client must never switch
+a declined text-only submission to a diagnostic ZIP.
+
+```http
+POST /v1/reports
+Content-Type: application/json
+Content-Length: <body length in bytes>
+Watchkeeper-Protocol: 1
+Watchkeeper-Report-Id: WK-YYMMDD-XXXXXX
+Watchkeeper-Report-Sha256: <lowercase hex SHA-256 of the exact body bytes>
+Watchkeeper-Client: app/<version>
+
+{"title":"Route planner","details":"Remember my waypoints."}
+```
+
+The body must be UTF-8 JSON without a BOM. The only optional media type
+parameter is `charset=utf-8`. The byte limit is the smaller of 20 KiB and
+`MAX_UPLOAD_BYTES`. Use the same ID format and client header as ZIP reports.
+No compression, chunked transfer, screenshot or upload token headers.
+
+- Supply both nonblank strings exactly once, with no other keys. The title
+  is a single line up to 100 UTF-16 code units. Details allow 3,000 units,
+  including line breaks and tabs. Other control characters, bidirectional
+  formatting controls and unpaired surrogates are rejected.
+- The relay assigns the suggestion type. Discord gets a feature request
+  heading with the report ID and one plain text embed with the title and
+  details. The display normalizes CR and CRLF to LF and substitutes lookalikes
+  for backticks and mention markers to keep formatting inert. Mentions and
+  notifications are disabled. No ZIPs, screenshots or upload tokens accompany
+  this message. Existing `application/zip` submissions are unchanged, including
+  suggestions from older clients.
+- The standard protocol 1 response and retry rules apply. Resend the same
+  ID and exact bytes on retry. The gate keys a suggestion by its ID and
+  body hash. Separate requests with identical text can each be delivered.
+  Reusing a delivered ID with changed text returns a rejection. The shared
+  report limits and feature request cap apply. The gate never stores the
+  submitted text and the relay logs only status codes.
+- With `wait=true`, a successful Discord response with a valid message ID
+  confirms a suggestion even when Discord normalizes the displayed text.
+  The relay stores that ID for deletion. ZIPs and screenshots also require
+  a matching attachment name and size. If the response is lost entirely,
+  delivery remains uncertain and the relay has no message ID to delete.
+  A manual retry can then create a second copy. Check the private channel
+  for the request ID when investigating an unconfirmed send.
+- Suggestions follow the report retention schedule. A pinned suggestion
+  keeps its full text since there is no attachment to remove.
 
 ## Screenshots
 
