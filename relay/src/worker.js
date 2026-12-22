@@ -11,6 +11,7 @@ export class Gate extends DurableObject {
   admit(a) { return this.core.admit(a); }
   reserve(a) { return this.core.reserve(a); }
   commit(a) { return this.core.commit(a); }
+  recoverDelivery(a) { return this.core.recoverDelivery(a); }
   disable(a) { return this.core.disable(a); }
   due(a) { return this.core.due(a); }
   settle(a) { return this.core.settle(a); }
