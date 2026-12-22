@@ -8,6 +8,8 @@
 //   Watchkeeper-Report-Sha256: <hex of the body>
 //   Watchkeeper-Client: app/<version> | reporter/<version>
 //   body: the report ZIP, byte for byte as the player previewed it
+//   or: application/json for a text-only {"title":"...", "details":"..."}
+//       suggestion. Same headers and hash of the actual body. No uploads.
 //
 //   POST /v1/screenshots                           (after the report arrived)
 //   Content-Type: image/jpeg, Content-Length: <bytes>
@@ -27,9 +29,9 @@
 //   something other than Watchkeeper, so every check happens here.
 import { config, KINDS, retentionTest } from './config.js';
 import { Rejected } from './zip.js';
-import { checkReport, message, shotMessage, sha256Hex, ID } from './report.js';
+import { checkReport, checkSuggestion, message, suggestionMessage, shotMessage, sha256Hex, ID } from './report.js';
 import { checkJpeg } from './image.js';
-import { hookUrl, deliver, expire, notify, parseWait } from './discord.js';
+import { hookUrl, deliver, deliverSuggestion, expire, notify, parseWait } from './discord.js';
 
 const HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store',
   'x-content-type-options': 'nosniff' };
@@ -39,6 +41,8 @@ const CLIENT = /^(app|reporter)\/[0-9A-Za-z.+-]{1,40}$/;
 const DAY = 86400000;
 
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
+const JSON_TYPE = /^application\/json(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?$/i;
+const SUGGESTION_BYTES = 20 * 1024; // Includes 3100 UTF-16 units even if all are JSON \uXXXX escapes.
 
 function reply(result, { id = null, retryAfter = null, code = null, status, extra = null } = {}) {
   const headers = { ...HEADERS };
@@ -118,13 +122,20 @@ export async function handle(request, env, deps) {
   const id = h.get('watchkeeper-report-id') ?? '';
   if (!ID.test(id)) return answer('rejected', { code: 'id' });
   const known = { id };
-  const type = (h.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
-  if (type !== (shot ? 'image/jpeg' : 'application/zip')) return answer('rejected', { ...known, code: 'type', status: 415 });
+  const contentType = h.get('content-type') ?? '';
+  const type = contentType.split(';')[0].trim().toLowerCase();
+  const textOnly = !shot && JSON_TYPE.test(contentType);
+  if (textOnly) {
+    if (h.get('watchkeeper-protocol') !== '1') return answer('unsupported', known);
+    if (h.has('content-encoding') || h.has('watchkeeper-screenshot') || h.has('watchkeeper-upload-token') ||
+        h.has('watchkeeper-screenshot-sha256')) return answer('rejected', { ...known, code: 'type', status: 415 });
+  } else if (type !== (shot ? 'image/jpeg' : 'application/zip')) return answer('rejected', { ...known, code: 'type', status: 415 });
   if (h.has('transfer-encoding')) return answer('rejected', { ...known, code: 'length', status: 411 });
   const lengthText = h.get('content-length') ?? '';
   const length = /^\d{1,9}$/.test(lengthText) ? Number(lengthText) : NaN;
   if (!(length >= 1)) return answer('rejected', { ...known, code: 'length', status: 411 });
-  if (length > (shot ? cfg.IMAGE_MAX_BYTES : cfg.MAX_UPLOAD_BYTES)) { log('too-large'); return answer('too-large', { ...known, code: shot ? 'image' : 'upload' }); }
+  const max = shot ? cfg.IMAGE_MAX_BYTES : textOnly ? Math.min(cfg.MAX_UPLOAD_BYTES, SUGGESTION_BYTES) : cfg.MAX_UPLOAD_BYTES;
+  if (length > max) { log('too-large'); return answer('too-large', { ...known, code: shot ? 'image' : 'upload' }); }
   const sha = h.get(shot ? 'watchkeeper-screenshot-sha256' : 'watchkeeper-report-sha256') ?? '';
   if (!/^[0-9a-f]{64}$/.test(sha)) return answer('rejected', { ...known, code: 'sha' });
   const clientMatch = CLIENT.exec(h.get('watchkeeper-client') ?? '');
@@ -144,7 +155,7 @@ export async function handle(request, env, deps) {
     const src = await sourceKey(h.get('cf-connecting-ip'), env.SOURCE_HASH_KEY, now);
     const admitted = await gate.admit({ src, now, cfg, type: shot ? 'image' : 'report' });
     if (!admitted.ok) { log('limited-' + admitted.scope); return answer(admitted.result, { ...known, retryAfter: admitted.retryAfter, code: admitted.scope }); }
-    const ctx = { gate, env, cfg, log, deps, id, known, sha, src, client: clientMatch[1] };
+    const ctx = { gate, env, cfg, log, deps, id, known, sha, src, textOnly, client: clientMatch[1] };
     return shot ? await screenshot(request, length, ctx, n, token) : await report(request, length, ctx);
   } catch {
     // Storage errors (including Free-plan Durable Object limits) fail closed.
@@ -153,13 +164,13 @@ export async function handle(request, env, deps) {
   }
 }
 
-async function report(request, length, { gate, env, cfg, log, deps, id, known, sha, src, client }) {
+async function report(request, length, { gate, env, cfg, log, deps, id, known, sha, src, textOnly, client }) {
   const now = deps.now();
   let bytes, report;
   try {
     bytes = await readBody(request.body, length);
     if (await sha256Hex(bytes) !== sha) throw new Rejected('sha-mismatch');
-    report = await checkReport(bytes, id, cfg, now);
+    report = textOnly ? checkSuggestion(bytes, id) : await checkReport(bytes, id, cfg, now);
   } catch (e) {
     if (e instanceof Rejected) { log('rejected-' + e.code); return reply('rejected', { ...known, code: e.code }); }
     throw e;
@@ -168,8 +179,14 @@ async function report(request, length, { gate, env, cfg, log, deps, id, known, s
   const hook = hookUrl(env[kind.secret], cfg);
   if (!hook) { log('config-webhook-' + report.kind); return reply('unavailable', { ...known, code: 'config' }); }
   const print = await fingerprint(hook);
-  const claim = await gate.reserve({ id, sha, kind: report.kind, src, hook: print, now, cfg, limitKey: kind.limit });
+  // A ZIP already contains its ID. JSON contains only the player's words.
+  // Bind its duplicate check to this request so another player's identical
+  // idea is delivered independently and gets its own valid removal ID.
+  const key = textOnly ? await sha256Hex(new TextEncoder().encode(id + ':' + sha)) : sha;
+  const claim = await gate.reserve({ id, sha: key, kind: report.kind, src, hook: print, now, cfg, limitKey: kind.limit });
   if (!claim.ok) {
+    if (textOnly && claim.result === 'duplicate' && !claim.same)
+      return reply('rejected', { ...known, code: 'id-conflict' });
     log('reserve-' + claim.result);
     // The same report again (its reply was lost, or screenshot tokens ran
     // out): not posted again, but its missing screenshots may still follow.
@@ -177,7 +194,8 @@ async function report(request, length, { gate, env, cfg, log, deps, id, known, s
     return reply(claim.result, { ...known, retryAfter: claim.retryAfter ?? null, code: claim.code ?? claim.scope ?? null, extra });
   }
 
-  const sent = await deliver(hook, message(report, client, claim.resent), 'Watchkeeper-Report-' + id + '.zip', bytes, cfg);
+  const sent = textOnly ? await deliverSuggestion(hook, suggestionMessage(report, claim.resent), cfg) :
+    await deliver(hook, message(report, client, claim.resent), 'Watchkeeper-Report-' + id + '.zip', bytes, cfg);
   const done = deps.now();
   const state = sent.state === 'delivered' ? 'delivered' : sent.state === 'uncertain' ? 'uncertain' : 'failed';
   let extra = null;

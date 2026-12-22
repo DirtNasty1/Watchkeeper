@@ -2,6 +2,7 @@
 // Report sending tests. Starts the real relay code (relay/test/dev-server.mjs)
 // with a simulated Discord on 127.0.0.1 and sends real report packages.
 //   TestSubmit.exe <relay folder> <output folder>
+//   TestSubmit.exe --suggestions-only (in-memory handlers, no server)
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -61,6 +62,124 @@ static class TestSubmit {
         return new HttpResponseMessage((HttpStatusCode)status){Content=new StringContent(body,Encoding.UTF8,type)};
     }
 
+    static void Suggestions(){
+        const string id="WK-261222-1A2BC3", version="0.1.0-beta.11";
+        const string url="https://watchkeeper-reports.watchkeeper-app.workers.dev/v1/reports";
+        const string title="Map labels \ud83d\udd0d", details="First line\nSecond\tline: \"\u00e9\"";
+        var request=json.Serialize(new {id,title,details,consent=true});
+        var data=ReportSubmit.ParseSuggestion(request);
+        Check(data.Count==4 && (string)data["details"]==details,"text punctuation survives JSON decoding");
+        bool duplicate=false;
+        try{ReportSubmit.ParseSuggestion("{\"consent\":false,"+request.Substring(1));}
+        catch(ArgumentException){duplicate=true;}
+        Check(duplicate,"refused duplicate consent keys");
+        byte[] last=null;
+        var fake=new Canned(r=>{
+            Check(r.Method==HttpMethod.Post && r.RequestUri.AbsoluteUri==url,"suggestion relay");
+            Check(r.Content.Headers.ContentType.ToString()=="application/json","suggestion JSON only");
+            var bytes=r.Content.ReadAsByteArrayAsync().Result;
+            Check(bytes[0]=='{' && (last==null || last.SequenceEqual(bytes)),"UTF-8 without BOM and identical retry");
+            last=bytes;
+            var body=(Dictionary<string,object>)json.DeserializeObject(new UTF8Encoding(false,true).GetString(bytes));
+            Check(body.Count==2 && (string)body["title"]==title && (string)body["details"]==details,"only player-entered fields");
+            Check(r.Headers.GetValues("Watchkeeper-Report-Id").Single()==id &&
+                r.Headers.GetValues("Watchkeeper-Report-Sha256").Single()==Sha(bytes) &&
+                r.Headers.GetValues("Watchkeeper-Protocol").Single()=="1" &&
+                r.Headers.GetValues("Watchkeeper-Client").Single()=="app/"+version,"suggestion protocol and digest");
+            Check(!r.Headers.Contains("Watchkeeper-Upload-Token") && !r.Headers.Contains("Watchkeeper-Screenshot"),"no image headers");
+            return Reply(200,json.Serialize(new {result="delivered",reportId=id,
+                screenshotTokens=new[]{new {n=1,token=new string('a',43)}}}));
+        });
+        var old=Environment.GetEnvironmentVariable("WATCHKEEPER_RELAY_URL");
+        try{
+            Environment.SetEnvironmentVariable("WATCHKEEPER_RELAY_URL",null);
+            foreach(var entry in new Dictionary<string,object[]>{
+                {"consent",new object[]{false,"true",1,null}},
+                {"id",new object[]{id+"\n","WK-261222-ILOU12","invalid",1,null}},
+                {"title",new object[]{" ","a\tb","a\nb","a\rb","a\u2028b","a\u202eb","\ud800",new string('t',101),null}},
+                {"details",new object[]{"\r\n","a\0b","\u0091","\udc00",new string('d',3001),new object[]{},null}},
+                {"files",new object[]{null}},{"viewer",new object[]{new object()}},{"screenshots",new object[]{new object[]{}}}
+            }){
+                foreach(var value in entry.Value){
+                    var bad=new Dictionary<string,object>(data);
+                    bad[entry.Key]=value;
+                    bool refused=false;
+                    try{ReportSubmit.SendSuggestion(bad,version,url,CancellationToken.None,fake).GetAwaiter().GetResult();}
+                    catch(ArgumentException){refused=true;}
+                    Check(refused && fake.Calls==0,"invalid suggestion "+entry.Key+" refused before sending");
+                }
+            }
+            foreach(var invalidUrl in new[]{null,"https://example.com/v1/reports","http://127.0.0.1:9000/v1/reports"}){
+                var denied=ReportSubmit.SendSuggestion(data,version,invalidUrl,CancellationToken.None,fake).Result;
+                Check(!denied.Sent && denied.Result==SendResult.NotConfigured && fake.Calls==0,"refuse unconfigured relay");
+            }
+            for(int i=0;i<2;i++){
+                var sent=ReportSubmit.SendSuggestion(data,version,url,CancellationToken.None,fake).Result;
+                Check(sent.Sent && sent.Tokens.Count==0 && fake.Calls==i+1 && sent.Message.Contains(id),"one attempt per click, no tokens");
+            }
+            var retry=new Canned(r=>Reply(200,json.Serialize(new {result="duplicate",reportId=id})));
+            var limit=new Dictionary<string,object>(data);
+            limit["title"]=new string('t',100);
+            limit["details"]=new string('d',3000);
+            Check(ReportSubmit.SendSuggestion(limit,version,url,CancellationToken.None,retry).Result.Sent,"length boundaries and duplicate");
+            var previous=new Canned(r=>Reply(415,json.Serialize(new {result="rejected",code="type",reportId=id})));
+            var unsupported=ReportSubmit.SendSuggestion(data,version,url,CancellationToken.None,previous).Result;
+            Check(!unsupported.Sent && previous.Calls==1 && unsupported.Message.Contains("Copy for Discord")
+                && !unsupported.Message.Contains("Check the text"),"older relay cannot accept text, no automatic fallback");
+            foreach(var body in new[]{"{\"result\":\"delivered\"}","{\"result\":\"delivered\",\"reportId\":\"other\"}","<html>bad gateway</html>"}){
+                var bad=ReportSubmit.SendSuggestion(data,version,url,CancellationToken.None,new Canned(r=>Reply(200,body))).Result;
+                Check(!bad.Sent,"invalid suggestion reply refused");
+            }
+            var offline=new Canned(r=>{throw new HttpRequestException("offline",new WebException("no host",WebExceptionStatus.ConnectFailure));});
+            var failed=ReportSubmit.SendSuggestion(data,version,url,CancellationToken.None,offline).Result;
+            Check(failed.Result==SendResult.NoConnection && offline.Calls==1 && failed.Message.Contains("suggestion"),"network failure, no retry");
+            foreach(SendResult state in Enum.GetValues(typeof(SendResult))){
+                var message=new SendOutcome{TextOnly=true,ReportId=id,Result=state}.Message.ToLowerInvariant();
+                Check(!message.Contains("zip") && !message.Contains("screenshot") && !message.Contains("diagnostic"),"text-only message "+state);
+            }
+        }finally{Environment.SetEnvironmentVariable("WATCHKEEPER_RELAY_URL",old);}
+    }
+
+    // Same dev-server and simulated Discord as the report tests. Check
+    // what the destination received, not just the HTTP status.
+    static void SuggestionLoopback(){
+        var id=ReportId.New(DateTime.UtcNow);
+        const string title="Larger labels",details="Make labels easier to read.\nRemember my font size.";
+        var data=new Dictionary<string,object>{{"id",id},{"consent",true},{"title",title},{"details",details}};
+        var count=Messages().Count;
+        var before=Connections();
+        var sent=ReportSubmit.SendSuggestion(data,"0.1.0-beta.11",relay,CancellationToken.None).Result;
+        Check(sent.Result==SendResult.Delivered && sent.Tokens.Count==0 && Connections()==before+1,
+            "one text-only suggestion delivered: "+sent.Name+" "+sent.Code);
+        var posted=Since(count);
+        Check(posted.Count==1,"one suggestion post");
+        if(posted.Count==1){
+            var m=posted[0];
+            Check((string)m["kind"]=="suggestion" && ((string)m["content"]).Contains(id),"sent to suggestions with its ID");
+            Check(m["filename"]==null && m["sha256"]==null && m["type"]==null && (int)m["size"]==0,"no attachment");
+            var embeds=(object[])m["embeds"];
+            var description=(string)((Dictionary<string,object>)embeds.Single())["description"];
+            Check(description.Contains(title+"\n\n"+details),"suggestion text preserved");
+        }
+        var retry=ReportSubmit.SendSuggestion(data,"0.1.0-beta.11",relay,CancellationToken.None).Result;
+        Check(retry.Result==SendResult.Duplicate && retry.Sent && Messages().Count==count+1,"manual retry is idempotent");
+
+        // The default limit is three attempts. A fourth attempt must not
+        // contact Discord or tell the player their text is the problem.
+        data["id"]=ReportId.New(DateTime.UtcNow);
+        for(int i=0;i<3;i++){
+            Control("/script","{\"status\":503}");
+            var unavailable=ReportSubmit.SendSuggestion(data,"0.1.0-beta.11.1",relay,CancellationToken.None).Result;
+            Check(!unavailable.Sent && unavailable.Result==SendResult.Uncertain,"failed suggestion attempt "+(i+1));
+        }
+        var exhausted=ReportSubmit.SendSuggestion(data,"0.1.0-beta.11.1",relay,CancellationToken.None).Result;
+        Check(!exhausted.Sent && exhausted.Result==SendResult.Rejected && exhausted.Code=="too-many-tries",
+            "relay reports retry limit");
+        Check(exhausted.Message.Contains("limit") && exhausted.Message.Contains("Copy") && !exhausted.Message.Contains("Check the text"),
+            "suggestion retry limit gives a useful next step");
+        Check(Messages().Count==count+1,"no extra posts on retry exhaustion");
+    }
+
     static void Run() {
         var core=Core("send");
         File.WriteAllText(Path.Combine(core.Logs,"crash-20261218-120000-000-42.txt"),"System.InvalidOperationException: test crash\r\n");
@@ -108,9 +227,12 @@ static class TestSubmit {
         var crash=core.Build(new ReportDraft{Kind="crash",Level=ReportLevel.Basic,Crash="crash-20261218-120000-000-42.txt"},DateTime.UtcNow);
         Check(Send(crash).Result==SendResult.Delivered,"crash delivered");
         Check((string)Messages().Last()["kind"]=="crash","crash channel");
-        var idea=core.Build(new ReportDraft{Kind="suggestion",Title="Fuel stations",Details="Show nearby fuel.",Level=ReportLevel.Basic},DateTime.UtcNow);
+        // Older clients still submit suggestion ZIPs. Only the legacy wire
+        // format is under test here, not the current reporter's choices.
+        var idea=ReportPackage.Build(new ReportDraft{Kind="suggestion",Title="Fuel stations",Details="Show nearby fuel.",Level=ReportLevel.Basic},core.Sources(),null,DateTime.UtcNow);
         Check(Send(idea).Result==SendResult.Delivered,"feature delivered");
         Check((string)Messages().Last()["kind"]=="suggestion","feature channel");
+        SuggestionLoopback();
 
         // ---- Duplicates and concurrency ----
         var count=Messages().Count;
@@ -373,6 +495,11 @@ static class TestSubmit {
     }
 
     static int Main(string[] args) {
+        Suggestions();
+        if(args.Length==1 && args[0]=="--suggestions-only"){
+            Console.WriteLine("Text-only suggestions: "+(checks-failures)+"/"+checks+" passed.");
+            return failures==0?0:1;
+        }
         if(args.Length<2){Console.Error.WriteLine("TestSubmit <relay folder> <output folder>");return 2;}
         var output=Path.GetFullPath(args[1]);
         root=Path.Combine(output,"work");

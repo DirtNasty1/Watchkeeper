@@ -81,8 +81,8 @@ internal sealed class ReporterWindow : Form {
     readonly FlowLayoutPanel shotPanel=new FlowLayoutPanel{AutoSize=true,Dock=DockStyle.Fill,WrapContents=true};
     readonly Button capture=new Button{Text="Capture Watchkeeper window",AutoSize=true};
     readonly Button attach=new Button{Text="Attach screenshot…",AutoSize=true};
-    static readonly string[] Kinds={"bug","crash","suggestion"};
-    bool levelChosen,busy;
+    static readonly string[] Kinds={"bug","crash"};
+    bool busy;
     List<ReporterCore.Crash> crashes;
 
     internal ReporterWindow(ReporterCore core,ReporterCore.Start start) {
@@ -117,7 +117,7 @@ internal sealed class ReporterWindow : Form {
             remove.LinkClicked+=(s,e)=>RemoveShortcut(remove);
             wide(remove);
         }
-        kind.Items.AddRange(new object[]{"Bug report","Crash or startup problem","Feature request"});
+        kind.Items.AddRange(new object[]{"Bug report","Crash or startup problem"});
         row("Type",kind);
         crashes=core.Crashes();
         crash.Items.Add(crashes.Count==0?"No saved crash reports":"(none)");
@@ -130,6 +130,7 @@ internal sealed class ReporterWindow : Form {
             "Basic: versions only",
             "Standard: versions, setup, mods, hardware and recent logs",
             "Extended: also the full UE4SS log and file lists"});
+        level.SelectedIndex=(int)ReportLevel.Standard;
         row("Diagnostics",level);
         var shotButtons=new FlowLayoutPanel{AutoSize=true,Dock=DockStyle.Fill,WrapContents=true,Margin=new Padding(0)};
         shotButtons.Controls.Add(capture);
@@ -151,13 +152,12 @@ internal sealed class ReporterWindow : Form {
         AcceptButton=null;
 
         kind.SelectedIndexChanged+=(s,e)=>KindChanged();
-        level.SelectedIndexChanged+=(s,e)=>{if(level.Focused)levelChosen=true;};
         preview.Click+=async(s,e)=>await Preview();
         capture.Click+=async(s,e)=>await AddShot(true);
         attach.Click+=async(s,e)=>await AddShot(false);
         DrawShots();
         close.Click+=(s,e)=>Close();
-        kind.SelectedIndex=Array.IndexOf(Kinds,start.Kind);
+        kind.SelectedIndex=Math.Max(0,Array.IndexOf(Kinds,start.Kind));
         if(start.Crash!=null) {
             int at=crashes.FindIndex(c=>c.Name==start.Crash);
             if(at>=0)crash.SelectedIndex=at+1;
@@ -174,8 +174,6 @@ internal sealed class ReporterWindow : Form {
     void KindChanged() {
         var k=Kinds[Math.Max(0,kind.SelectedIndex)];
         crash.Enabled=k=="crash" && crashes.Count>0;
-        // Extended is never preselected: the player chooses it.
-        if(!levelChosen)level.SelectedIndex=k=="suggestion"?0:1;
     }
     ReportDraft Draft() {
         var k=Kinds[Math.Max(0,kind.SelectedIndex)];

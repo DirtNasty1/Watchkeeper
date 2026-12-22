@@ -197,7 +197,7 @@ internal static class TestReporter {
         Check(s.Kind=="crash" && s.Crash==names[0] && !s.Startup,"--crash");
         foreach(var bad in new[]{new[]{"--crash","..\\..\\Windows\\win.ini"},new[]{"--crash","crash-20261299-000000-000-1.txt"},
                 new[]{"--crash",Path.Combine(core.Logs,names[0])},new[]{"--crash"},new[]{"--crash",names[0],"extra"},
-                new[]{"--upload"},new[]{"C:\\x.zip"},new string[0],null}) {
+                new[]{"--suggestion"},new[]{"--kind","suggestion"},new[]{"--upload"},new[]{"C:\\x.zip"},new string[0],null}) {
             s=core.Parse(bad);
             Check(s.Kind=="bug" && s.Crash==null && !s.Startup,"argument accepted: "+(bad==null?"null":String.Join(" ",bad)));
         }
@@ -234,6 +234,16 @@ internal static class TestReporter {
         File.Delete(Path.Combine(core.Folder,"setup.json"));
         var portable=new ReporterCore{Folder=NewDir("portable"),SetupFolder=core.Folder};
         Check(!portable.LeftAfterUninstall,"portable copy called an orphan");
+
+        // Suggestions use the text-only form in Watchkeeper. Even a valid
+        // legacy suggestion draft must never collect diagnostics here.
+        foreach(ReportLevel detail in Enum.GetValues(typeof(ReportLevel))) {
+            var idea=new ReportDraft{Kind="suggestion",Title="Route planner",Details="Remember my route.",Level=detail};
+            idea.Validate();
+            bool rejected=false;
+            try {core.Build(idea,DateTime.UtcNow);} catch(ArgumentException) {rejected=true;}
+            Check(rejected,"standalone reporter built a suggestion ZIP at "+detail);
+        }
 
         // Reports made by the reporter, with Watchkeeper.exe missing.
         var p=core.Build(new ReportDraft{Kind="bug",Title="Map is blank",Details="It stays black.",Level=ReportLevel.Standard},

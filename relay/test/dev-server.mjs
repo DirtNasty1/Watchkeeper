@@ -5,7 +5,7 @@
 // Prints one JSON line: {"relay":"http://127.0.0.1:<port>/v1/reports","control":<port>}
 // Control (separate port, so it never counts as a client connection):
 //   GET  /connections  connections the relay port has accepted
-//   GET  /messages     posted reports (kind, content, file name, SHA-256, size)
+//   GET  /messages     posted reports (kind, content, optional embeds, file name, SHA-256, size)
 //   POST /script       queue a Discord behaviour, e.g. {"status":500,"save":true}
 //   POST /env          override relay variables, e.g. {"RELAY_ENABLED":"false"}
 //   POST /clock        move the relay's clock, e.g. {"offset":3660000} (ms)
@@ -52,7 +52,7 @@ const control = http.createServer(async (req, res) => {
   if (req.url === '/connections') return send({ connections });
   if (req.url === '/messages') return send([...D.messages.values()].map(m => {
     if (m.file) fs.writeFileSync(path.join(out, m.filename), m.file);
-    return { kind: kindOf[m.hook], content: m.content, filename: m.filename, type: m.type ?? null, sha256: m.file ? sha(m.file) : null, size: m.file?.length ?? 0 };
+    return { kind: kindOf[m.hook], content: m.content, embeds: m.payload.embeds, filename: m.filename, type: m.type ?? null, sha256: m.file ? sha(m.file) : null, size: m.file?.length ?? 0 };
   }));
   if (req.url === '/script' && req.method === 'POST') { D.script.push(JSON.parse(Buffer.concat(chunks))); return send({ ok: true }); }
   if (req.url === '/clock' && req.method === 'POST') { offset = Number(JSON.parse(Buffer.concat(chunks)).offset) || 0; return send({ ok: true }); }

@@ -13,6 +13,13 @@ function release(tag,overrides={}){
   assets:[{name:'Watchkeeper-Windows-'+version+'.zip',state:'uploaded',size:1234,digest:'sha256:'+digest}],...overrides};
 }
 
+test('Beta 11 finds the 11.1 hotfix and Beta 12 still supersedes it',()=>{
+ const previous=release('v0.1.0-beta.11'),fix=release('v0.1.0-beta.11.1'),next=release('v0.1.0-beta.12');
+ assert.equal(github([previous,fix],repo).version,'0.1.0-beta.11.1');
+ assert.equal(github([fix,previous,next],repo).version,'0.1.0-beta.12');
+ assert.equal(github([previous,{...fix,draft:true}],repo).version,'0.1.0-beta.11');
+});
+
 test('Browser and CommonJS use the same version and release rules',()=>{
  const window={};
  vm.runInNewContext(fs.readFileSync(require.resolve('./release.js'),'utf8'),{window});

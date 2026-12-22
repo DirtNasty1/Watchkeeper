@@ -430,8 +430,8 @@ class Watchkeeper:Window
     // Bug reports: the page sends the draft and its listed settings; this
     // host collects the diagnostics, removes personal details and keeps the
     // finished ZIP in memory. Saving writes exactly the previewed bytes.
-    // Only SendReport uses the network, after the player ticked the consent
-    // box for this preview and clicked Send.
+    // Only SendReport and SendSuggestion use the network. A suggestion has
+    // its own consent and text-only route, independent of any report preview.
     ReportPackage lastReport;
     ReportSendSession sendSession;
     // Screenshots the player captured or attached for the next preview. Held
@@ -440,7 +440,7 @@ class Watchkeeper:Window
     readonly System.Threading.CancellationTokenSource reportClosing=new System.Threading.CancellationTokenSource();
     bool reportSending;
     static readonly string RelayEndpoint=ReportSubmit.Endpoint(BuildInfo.RelayUrl);
-    static string ReadBody(Stream content){
+    static string ReadBody(Stream content,bool strictUtf8=false){
         if(content==null)throw new ArgumentException("The report request was empty.");
         using(var mem=new MemoryStream()){
             var buffer=new byte[8192];
@@ -449,7 +449,7 @@ class Watchkeeper:Window
                 mem.Write(buffer,0,n);
                 if(mem.Length>65536)throw new ArgumentException("The report draft is too long.");
             }
-            return Encoding.UTF8.GetString(mem.ToArray());
+            return (strictUtf8?new UTF8Encoding(false,true):Encoding.UTF8).GetString(mem.ToArray());
         }
     }
     static Dictionary<string,object> ParseBody(Stream content){
@@ -463,7 +463,9 @@ class Watchkeeper:Window
     }
     async System.Threading.Tasks.Task<string> PreviewReport(Stream content){
         var data=ParseBody(content);
-        var draft=new ReportDraft{Kind=Text(data,"kind"),Title=Text(data,"title"),Details=Text(data,"details"),
+        var kind=Text(data,"kind");
+        if(kind!="bug" && kind!="crash")return "{\"error\":\"Use the text-only form to send a suggestion.\"}";
+        var draft=new ReportDraft{Kind=kind,Title=Text(data,"title"),Details=Text(data,"details"),
             Level=ReportDraft.ParseLevel(Text(data,"level"))};
         draft.Screenshots.AddRange(reportShots);
         object viewer;
@@ -580,6 +582,27 @@ class Watchkeeper:Window
         return new JavaScriptSerializer().Serialize(new {id=package.Id,result=o!=null?o.Name:"",sent=session.Complete,
             arrived=session.ReportArrived,partial=session.ReportArrived && !session.Complete,message=text,
             shots=session.Shots.Select(x=>x!=null && x.Sent).ToList()});
+    }
+    async System.Threading.Tasks.Task<string> SendSuggestion(Stream content){
+        if(reportSending)return new JavaScriptSerializer().Serialize(new {
+            sent=false,code="busy",message="Another report is sending. Your suggestion wasn't sent. Try again when it finishes."
+        });
+        reportSending=true;
+        try{
+            var data=ReportSubmit.ParseSuggestion(ReadBody(content,true));
+            var outcome=await ReportSubmit.SendSuggestion(data,BuildInfo.Version,RelayEndpoint,reportClosing.Token);
+            // Pass only the local UI state it needs, never arbitrary relay text.
+            var exhausted=outcome.Result==SendResult.Rejected && outcome.Code=="too-many-tries";
+            return new JavaScriptSerializer().Serialize(new {
+                sent=outcome.Sent,message=outcome.Message,code=exhausted?"too-many-tries":null
+            });
+        }catch(OperationCanceledException){
+            return "{\"error\":\"Sending was cancelled.\"}";
+        }catch(ArgumentException){
+            return "{\"error\":\"Check your suggestion and tick the consent box before sending.\"}";
+        }catch(Exception){
+            return "{\"error\":\"Watchkeeper couldn't send your suggestion. Try again later.\"}";
+        }finally{reportSending=false;}
     }
     bool TrustedAction(CoreWebView2WebResourceRequest request,string header){
         var headers=request.Headers;
@@ -709,12 +732,14 @@ class Watchkeeper:Window
         }
         if(e.Request.Method=="POST" && (e.Request.Uri==Origin+"api/report/preview" || e.Request.Uri==Origin+"api/report/export" ||
                 e.Request.Uri==Origin+"api/report/shots/capture" || e.Request.Uri==Origin+"api/report/shots/attach" ||
-                e.Request.Uri==Origin+"api/report/shots/remove" || (RelayEndpoint!=null && e.Request.Uri==Origin+"api/report/send"))){
+                e.Request.Uri==Origin+"api/report/shots/remove" || (RelayEndpoint!=null &&
+                (e.Request.Uri==Origin+"api/report/send" || e.Request.Uri==Origin+"api/report/suggestion")))){
             var wait=e.GetDeferral();
             string data;
             try{
                 data=!TrustedAction(e.Request,"X-Watchkeeper-Report")?"{\"error\":\"This request was refused.\"}":
                     e.Request.Uri.EndsWith("preview",StringComparison.Ordinal)?await PreviewReport(e.Request.Content):
+                    e.Request.Uri.EndsWith("suggestion",StringComparison.Ordinal)?await SendSuggestion(e.Request.Content):
                     e.Request.Uri.EndsWith("send",StringComparison.Ordinal)?await SendReport(e.Request.Content):
                     e.Request.Uri.EndsWith("shots/capture",StringComparison.Ordinal)?await CaptureShot():
                     e.Request.Uri.EndsWith("shots/attach",StringComparison.Ordinal)?await AttachShot():
@@ -753,7 +778,8 @@ class Watchkeeper:Window
                 var key=req.Uri.Substring(Origin.Length);
                 if(key=="") key="index.html";
                 if(key=="api/report/info"){
-                    mime="application/json";body=Encoding.UTF8.GetBytes("{\"levels\":[\"basic\",\"standard\",\"extended\"],\"screenshots\":true,\"send\":"+(RelayEndpoint!=null?"true":"false")+"}");
+                    mime="application/json";body=Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(new {
+                        levels=new[]{"basic","standard","extended"},screenshots=true,send=RelayEndpoint!=null,suggestions=RelayEndpoint!=null}));
                 }else if(key=="api/report/shots"){
                     mime="application/json";body=Encoding.UTF8.GetBytes(ShotsJson());
                 }else if(key.StartsWith("api/report/shot?sha256=",StringComparison.Ordinal)){

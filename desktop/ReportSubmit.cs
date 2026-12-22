@@ -7,6 +7,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,10 +16,9 @@ using System.Web.Script.Serialization;
 // Sends a finished report to the Watchkeeper relay (protocol 1). This is the
 // only file in either program that uses the network for reports. It runs
 // only when the player has ticked the consent box and clicked Send, makes
-// one attempt per item, and never retries by itself. The bytes sent are the
-// ZIP the preview was read from and the screenshots the preview showed, so
-// what the player checked is what arrives. Screenshots follow the report as
-// separate uploads, each with a single-use token from the report's reply.
+// one attempt per item, and never retries by itself. Diagnostic reports send
+// the previewed ZIP followed by the listed screenshots, each with a single-use
+// token. In-app suggestions send only the two text fields as JSON.
 internal enum SendResult { Delivered, Duplicate, Pending, Limited, Unavailable, Rejected, TooLarge, Uncertain, Unsupported, NoConnection, NotConfigured }
 
 internal sealed class SendOutcome {
@@ -28,9 +28,10 @@ internal sealed class SendOutcome {
     internal int Screenshot;                                              // 0 = the report itself
     internal readonly Dictionary<int,string> Tokens=new Dictionary<int,string>();   // screenshot -> upload token
     internal int TokenSeconds;
+    internal bool TextOnly;
     internal bool Sent { get { return Result==SendResult.Delivered || Result==SendResult.Duplicate; } }
     internal string Name { get { return Result.ToString().ToLowerInvariant(); } }
-    internal string Message { get { return ReportSubmit.Describe(this); } }
+    internal string Message { get { return TextOnly?ReportSubmit.DescribeSuggestion(this):ReportSubmit.Describe(this); } }
 }
 
 internal static class ReportSubmit {
@@ -60,6 +61,7 @@ internal static class ReportSubmit {
     static readonly Regex Code=new Regex(@"\A[a-z0-9-]{1,40}\z");
     static readonly Regex Safe=new Regex(@"[^0-9A-Za-z.+-]");
     static readonly Regex Token=new Regex(@"\A[A-Za-z0-9_-]{43}\z");
+    static readonly Regex SuggestionControls=new Regex(@"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]");
 
     // Release builds may only point at Watchkeeper's own relay, this exact address.
     internal static bool Production(string url) { return url!=null && ProductionUrl.IsMatch(url); }
@@ -84,6 +86,49 @@ internal static class ReportSubmit {
         if(OversizeMessage(package)!=null)return new SendOutcome{Result=SendResult.TooLarge,ReportId=package.Id};
         var headers=new Dictionary<string,string>{{"Watchkeeper-Report-Id",package.Id},{"Watchkeeper-Report-Sha256",Sha(package.Zip)}};
         return await Post(endpoint,package.Zip,"application/zip",headers,client,version,package.Id,0,cancel,handler).ConfigureAwait(false);
+    }
+
+    // A separate text-only path. The UI supplies an ID once per draft so that
+    // a manual retry of the same text can be recognized by the relay.
+    internal static Dictionary<string,object> ParseSuggestion(string body) {
+        // JavaScriptSerializer overwrites repeated keys. Require exactly four
+        // members in the flat request before accepting the parsed dictionary.
+        int members=0;
+        bool quoted=false;
+        for(int i=0;i<body.Length;++i){
+            if(quoted && body[i]=='\\'){i++;continue;}
+            if(body[i]=='"')quoted=!quoted;
+            else if(!quoted && body[i]==':')members++;
+        }
+        if(quoted || members!=4)throw new ArgumentException("Invalid suggestion.");
+        return new JavaScriptSerializer{MaxJsonLength=65536,RecursionLimit=4}.DeserializeObject(body) as Dictionary<string,object>;
+    }
+    internal static async Task<SendOutcome> SendSuggestion(Dictionary<string,object> data,string version,string endpoint,
+            CancellationToken cancel,HttpMessageHandler handler=null) {
+        object agreed,key,summary,description;
+        if(data==null || !data.TryGetValue("consent",out agreed) || !(agreed is bool) || !(bool)agreed)
+            throw new ArgumentException("Tick the box to agree to sending your suggestion first.");
+        if(data.Count!=4 || !data.TryGetValue("id",out key) || !data.TryGetValue("title",out summary) ||
+           !data.TryGetValue("details",out description))throw new ArgumentException("Invalid suggestion.");
+        string id=key as string,title=summary as string,details=description as string;
+        if(id==null || id.Length!=16 || !ReportId.Pattern.IsMatch(id))throw new ArgumentException("Invalid suggestion ID.");
+        if(String.IsNullOrWhiteSpace(title) || String.IsNullOrWhiteSpace(details))
+            throw new ArgumentException("Enter a title and description.");
+        if(title.Length>ReportDraft.MaxTitle || details.Length>ReportDraft.MaxDetails)
+            throw new ArgumentException("Use up to 100 characters for the title and 3,000 for the description.");
+        if(title.IndexOfAny(new[]{'\r','\n','\t','\u2028','\u2029'})>=0 || SuggestionControls.IsMatch(title) ||
+           SuggestionControls.IsMatch(details))throw new ArgumentException("Check the formatting of your suggestion.");
+        var utf8=new UTF8Encoding(false,true);
+        // Check before JSON serialization can replace a lone surrogate.
+        utf8.GetByteCount(title);
+        utf8.GetByteCount(details);
+        if(endpoint==null || Endpoint(endpoint)!=endpoint)
+            return new SendOutcome{Result=SendResult.NotConfigured,ReportId=id,TextOnly=true};
+        var body=utf8.GetBytes(new JavaScriptSerializer().Serialize(new {title,details}));
+        var headers=new Dictionary<string,string>{{"Watchkeeper-Report-Id",id},{"Watchkeeper-Report-Sha256",Sha(body)}};
+        var outcome=await Post(endpoint,body,"application/json",headers,"app",version,id,0,cancel,handler).ConfigureAwait(false);
+        outcome.TextOnly=true;
+        return outcome;
     }
 
     // One screenshot, after its report arrived. The address is derived from
@@ -130,7 +175,7 @@ internal static class ReportSubmit {
                     int retry=0;
                     var after=response.Headers.RetryAfter;
                     if(after!=null && after.Delta.HasValue)retry=(int)Math.Min(86400,Math.Max(0,after.Delta.Value.TotalSeconds));
-                    var o=Interpret((int)response.StatusCode,reply,id,retry,n);
+                    var o=Interpret((int)response.StatusCode,reply,id,retry,n,type=="application/json");
                     return o;
                 }
             }
@@ -154,7 +199,7 @@ internal static class ReportSubmit {
 
     // The relay's JSON decides the result. A reply that isn't the relay's
     // (Cloudflare's own error pages, proxies) is never taken as delivered.
-    internal static SendOutcome Interpret(int status,string body,string id,int retryHeader,int screenshot=0) {
+    internal static SendOutcome Interpret(int status,string body,string id,int retryHeader,int screenshot=0,bool textOnly=false) {
         var o=new SendOutcome{ReportId=id,RetryAfter=retryHeader,Result=SendResult.Unavailable,Screenshot=screenshot};
         Dictionary<string,object> data=null;
         try{if(body!=null && body.Length<=MaxReplyBytes)data=new JavaScriptSerializer{MaxJsonLength=MaxReplyBytes,RecursionLimit=4}.DeserializeObject(body) as Dictionary<string,object>;}
@@ -166,6 +211,8 @@ internal static class ReportSubmit {
             o.Code="http-"+status.ToString(CultureInfo.InvariantCulture);
             return o;
         }
+        if(textOnly && (!data.TryGetValue("reportId",out v) || v as string!=id) &&
+            (result=="delivered" || result=="duplicate"))return o;
         if(data.TryGetValue("reportId",out v) && v is string && (string)v!=id)return o;   // Not about this report.
         if(screenshot>0 && (!data.TryGetValue("screenshot",out v) || !(v is int) || (int)v!=screenshot))return o;   // Not about this screenshot.
         if(data.TryGetValue("retryAfterSeconds",out v) && v is int)o.RetryAfter=Math.Min(86400,Math.Max(0,(int)v));
@@ -182,7 +229,7 @@ internal static class ReportSubmit {
             default: o.Result=SendResult.Unavailable; break;   // disabled, unavailable, failed and anything new
         }
         // Upload tokens for this report's screenshots (only with delivered or duplicate).
-        if(screenshot==0 && o.Sent && data.TryGetValue("screenshotTokens",out v) && v is object[]) {
+        if(!textOnly && screenshot==0 && o.Sent && data.TryGetValue("screenshotTokens",out v) && v is object[]) {
             foreach(var item in (object[])v) {
                 var t=item as Dictionary<string,object>;
                 object tn,tv;
@@ -201,8 +248,27 @@ internal static class ReportSubmit {
         return hours==1?"about an hour":"about "+hours.ToString(CultureInfo.InvariantCulture)+" hours";
     }
 
-    // Every message is written here, not taken from the server, and every
-    // failure points to saving the ZIP, which always still works.
+    // Never show relay text or suggest a diagnostic workflow for an idea.
+    internal static string DescribeSuggestion(SendOutcome o) {
+        switch(o.Result) {
+            case SendResult.Delivered: return "Suggestion "+o.ReportId+" was sent. Thank you!";
+            case SendResult.Duplicate: return "Suggestion "+o.ReportId+" was already received.";
+            case SendResult.Pending: return "Your suggestion is already being sent. Wait a moment, then try again.";
+            case SendResult.Limited: return o.Code=="daily"?"Please try again tomorrow.":
+                "Please try again in "+Wait(o.RetryAfter>0?o.RetryAfter:3600)+".";
+            case SendResult.Rejected:
+                if(o.Code=="too-many-tries")return "Retry limit reached for this suggestion. You can still use Copy for Discord.";
+                if(o.Code=="type")return "The service can't accept text suggestions right now. Try later or use Copy for Discord.";
+                return "Watchkeeper couldn't accept your suggestion. Check the text and try again.";
+            case SendResult.TooLarge: return "Please shorten your suggestion and try again.";
+            case SendResult.Uncertain: return "Watchkeeper couldn't confirm that suggestion "+o.ReportId+" arrived. You can try again.";
+            case SendResult.Unsupported: return "Update Watchkeeper to send suggestions.";
+            case SendResult.NoConnection: return "Watchkeeper couldn't reach the suggestion service. Check your internet connection and try again.";
+            case SendResult.NotConfigured: return "This copy of Watchkeeper can't send suggestions.";
+            default: return "Watchkeeper couldn't send your suggestion. Try again later.";
+        }
+    }
+
     internal static string Describe(SendOutcome o) {
         const string save=" You can still save the ZIP and attach it when you report the problem.";
         if(o.Screenshot>0)return ShotReason(o);
