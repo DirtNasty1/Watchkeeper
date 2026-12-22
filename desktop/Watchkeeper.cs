@@ -13,8 +13,8 @@ using System.Windows.Media;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 
-// The virtual app origin serves local data. ReleaseFeed handles explicit
-// GitHub checks separately. The WebView never navigates to a remote page.
+// Nexus edition uses a local virtual origin. No navigation or resource
+// request is allowed to reach an external host.
 internal static class Voyage
 {
     static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
@@ -249,14 +249,13 @@ internal static class Voyage
     }
 }
 
-// The temporary copy that swaps files must be able to run without loading
-// the WebView assemblies in the installation directory.
+// Setup handles manual updates. No update helper can run in this edition.
 internal static class Entry {
     [STAThread] public static void Main(string[] args) {
         // Console modes are used by scripts and tests: record, never prompt.
         bool console=args.Length==1 && (args[0]=="--state" || args[0]=="--update-info");
+        if(args.Length>0 && !console && !(args.Length==1 && args[0]=="--game-start"))return;
         CrashLog.Install(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Watchkeeper","Logs"),args,!console);
-        if(UpdateSwap.TryApply(args)) return;
         if(!console) PrepareReporter();
         Watchkeeper.RunApplication(args);
     }
@@ -280,13 +279,11 @@ class Watchkeeper:Window
     const string Origin="https://watchkeeper.invalid/";
     readonly WebView2 view=new WebView2();
     System.Diagnostics.Process gameSession;
-    bool installing;
     DashboardHotkey dashboardKey;
     readonly WindowPlacement placement;
     bool waitingForGame,playing;
     int hideAttempts;
     CoreWebView2Environment env;
-    readonly string home=AppDomain.CurrentDomain.BaseDirectory;
     static readonly Dictionary<string,string> types=new Dictionary<string,string>{
         {"index.html","text/html"},{"style.css","text/css"},{"app.js","text/javascript"},{"hotkey.js","text/javascript"},
         {"chart.js","text/javascript"},{"ports.js","text/javascript"},
@@ -303,7 +300,7 @@ class Watchkeeper:Window
     };
     Watchkeeper(bool automaticStart){
         waitingForGame=automaticStart;
-        Title="Watchkeeper  |  The Last Caretaker";
+        Title="Watchkeeper  |  The Last Caretaker  |  Nexus Edition";
         WindowTitleBar.Attach(this,Color.FromRgb(10,23,32),Color.FromRgb(231,241,241));
         Background=new SolidColorBrush(Color.FromRgb(9,23,31));
         MinWidth=750;MinHeight=510;Width=1380;Height=860;
@@ -317,11 +314,9 @@ class Watchkeeper:Window
         view.DefaultBackgroundColor=System.Drawing.Color.FromArgb(9,23,31);
         Loaded+=OnLoaded;
         Closing+=(s,e)=>{
-            if(installing)e.Cancel=true;
-            if(!e.Cancel && IsLoaded && !UpdateSwap.AwaitingStartup)placement.Save();
+            if(!e.Cancel && IsLoaded)placement.Save();
         };
         Closed+=delegate{
-            try{reportClosing.Cancel();}catch(Exception){}
             if(dashboardKey!=null)dashboardKey.Dispose();
             if(gameSession!=null) gameSession.Dispose();
             view.Dispose();
@@ -377,7 +372,7 @@ class Watchkeeper:Window
             CrashLog.Step("WebView2 control ready");
             var core=view.CoreWebView2;
             dashboardKey=new DashboardHotkey(this,()=>{hideAttempts=0;view.Focus();},
-                ()=>!IsLoaded || installing || UpdateSwap.AwaitingStartup,
+                ()=>!IsLoaded,
                 reason=>NotifyDashboard(reason=="conflict"?"watchkeeperHotkeyError('conflict')":"watchkeeperHotkeyError('error')"));
             core.Settings.AreHostObjectsAllowed=false;
             core.Settings.IsWebMessageEnabled=false;
@@ -387,15 +382,7 @@ class Watchkeeper:Window
             core.Settings.IsGeneralAutofillEnabled=false;
             core.Settings.IsPasswordAutosaveEnabled=false;
             core.NavigationStarting+=(s,a)=>{a.Cancel=a.Uri!=Origin;};
-            core.NewWindowRequested+=(s,a)=>{
-                a.Handled=true;
-                if(!a.IsUserInitiated || !ReleaseFeed.CanOpen(a.Uri))return;
-                try{
-                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(a.Uri){UseShellExecute=true});
-                }catch(Exception){ MessageBox.Show(ReleaseFeed.FeedbackPage(a.Uri)?
-                    "Could not open GitHub. Copy your draft and paste it in Discord or on the Watchkeeper Issues page.":
-                    "Could not open your browser. Visit the GitHub repository shown in Updates.","Watchkeeper"); }
-            };
+            core.NewWindowRequested+=(s,a)=>{a.Handled=true;};
             core.PermissionRequested+=(s,a)=>{a.State=CoreWebView2PermissionState.Deny;};
             core.ContainsFullScreenElementChanged+=(s,a)=>placement.SetFullScreen(core.ContainsFullScreenElement);
             core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);
@@ -403,43 +390,31 @@ class Watchkeeper:Window
             core.NavigationCompleted+=async (s,a)=>{
                 if(!IsLoaded || core.Source!=Origin)return;
                 try {
-                    const string ready="typeof makeUpdateChecker==='function' && typeof window.decodeVoyage==='function' && window.watchkeeperReady===true && !!document.querySelector('#checkUpdates')";
+                    const string ready="typeof window.decodeVoyage==='function' && window.watchkeeperReady===true";
                     CrashLog.Step("page loaded: "+(a.IsSuccess?"success":"error "+a.WebErrorStatus));
                     if(a.IsSuccess && await core.ExecuteScriptAsync(ready)=="true"){
                         CrashLog.Ready("viewer ready");
-                        // Ordinary launches and failed viewer starts must not touch
-                        // the game. Signal the helper before any notice or retry.
-                        if(UpdateSwap.StartupComplete()) {
-                            installing=true;
-                            _=Dispatcher.BeginInvoke(new Action(()=>{FinishTrackingUpdate();NotifyDashboard("watchkeeperHotkeyReady()");}));
-                        } else NotifyDashboard("watchkeeperHotkeyReady()");
+                        NotifyDashboard("watchkeeperHotkeyReady()");
                         return;
                     }
                 } catch(Exception) { /* A closed window may already have disposed the view. */ }
-                if(IsLoaded && UpdateSwap.AwaitingStartup) _=Dispatcher.BeginInvoke(new Action(Close));
             };
             core.Navigate(Origin);
             ClearStoredAutofill(core);
         }catch(Exception ex){
             CrashLog.Step("viewer failed to start: "+ex.GetType().FullName+": "+ex.Message);
             if(IsLoaded){
-            if(!UpdateSwap.AwaitingStartup) CrashLog.Offer("Unable to open the chart. "+ex.Message,"","Watchkeeper","--startup",0);
+            CrashLog.Offer("Unable to open the chart. "+ex.Message,"","Watchkeeper","--startup",0);
             Close();
         }}
     }
     // Bug reports: the page sends the draft and its listed settings; this
     // host collects the diagnostics, removes personal details and keeps the
     // finished ZIP in memory. Saving writes exactly the previewed bytes.
-    // Only SendReport uses the network, after the player ticked the consent
-    // box for this preview and clicked Send.
     ReportPackage lastReport;
-    ReportSendSession sendSession;
     // Screenshots the player captured or attached for the next preview. Held
     // here, never as file paths in the page; shown back through api/report/shot.
     readonly List<ReportScreenshot> reportShots=new List<ReportScreenshot>();
-    readonly System.Threading.CancellationTokenSource reportClosing=new System.Threading.CancellationTokenSource();
-    bool reportSending;
-    static readonly string RelayEndpoint=ReportSubmit.Endpoint(BuildInfo.RelayUrl);
     static string ReadBody(Stream content){
         if(content==null)throw new ArgumentException("The report request was empty.");
         using(var mem=new MemoryStream()){
@@ -475,14 +450,8 @@ class Watchkeeper:Window
         src.ReporterSha256=ReporterBuild.Sha256;
         var package=await System.Threading.Tasks.Task.Run(()=>ReportPackage.Build(draft,src,viewer as Dictionary<string,object>,DateTime.UtcNow));
         lastReport=package;
-        sendSession=null;
         CrashLog.Step("report prepared: "+package.Id+" ("+package.Screenshots.Count+" screenshots)");
-        var json=package.PreviewJson();
-        // Reports over the sending limit say so in the preview; nothing is cut to fit.
-        var oversize=RelayEndpoint!=null?ReportSubmit.OversizeMessage(package):null;
-        if(oversize!=null && json.EndsWith("}",StringComparison.Ordinal))
-            json=json.Substring(0,json.Length-1)+",\"oversize\":"+new JavaScriptSerializer().Serialize(oversize)+"}";
-        return json;
+        return package.PreviewJson();
     }
     string ShotsJson(){
         return new JavaScriptSerializer().Serialize(new {shots=reportShots.Select(x=>new {sha256=x.Sha256,width=x.Width,height=x.Height,
@@ -554,36 +523,9 @@ class Watchkeeper:Window
         return new JavaScriptSerializer().Serialize(new {status="saved",id=package.Id,file=Path.GetFileName(dialog.FileName),
             folder=ReportRedactor.ForCurrentUser(null,null).Clean(Path.GetDirectoryName(dialog.FileName))});
     }
-    async System.Threading.Tasks.Task<string> SendReport(Stream content){
-        var data=ParseBody(content);
-        var id=Text(data,"id");
-        object agreed;
-        var package=lastReport;
-        if(package==null || package.Id!=id)return "{\"error\":\"Preview the report again before sending it.\"}";
-        if(!data.TryGetValue("consent",out agreed) || !(agreed is bool) || !(bool)agreed)
-            return "{\"error\":\"Tick the box to agree to sending this report first.\"}";
-        if(reportSending)return "{\"error\":\"A report is already being sent.\"}";
-        reportSending=true;
-        // Try again repeats only what didn't arrive: never the report itself once it has.
-        if(sendSession==null)sendSession=new ReportSendSession(package,"app",BuildInfo.Version,RelayEndpoint);
-        var session=sendSession;
-        string text;
-        try{
-            text=await session.Run(true,reportClosing.Token);
-        }catch(OperationCanceledException){
-            return "{\"error\":\"Sending was cancelled.\"}";
-        }finally{reportSending=false;}
-        var o=session.Last;
-        CrashLog.Step("report send: "+(o!=null?o.Name+(o.Code.Length>0?" ("+o.Code+")":""):"screenshots only")+
-            ", screenshots "+session.ShotsArrived+"/"+session.Shots.Length+
-            string.Concat(session.Shots.Where(x=>x!=null && !x.Sent).Select(x=>" #"+x.Screenshot+" "+x.Name+(x.Code.Length>0?" ("+x.Code+")":""))));
-        return new JavaScriptSerializer().Serialize(new {id=package.Id,result=o!=null?o.Name:"",sent=session.Complete,
-            arrived=session.ReportArrived,partial=session.ReportArrived && !session.Complete,message=text,
-            shots=session.Shots.Select(x=>x!=null && x.Sent).ToList()});
-    }
     bool TrustedAction(CoreWebView2WebResourceRequest request,string header){
         var headers=request.Headers;
-        return view.CoreWebView2.Source==Origin && !UpdateSwap.AwaitingStartup &&
+        return view.CoreWebView2.Source==Origin &&
             headers.Contains(header) && headers.GetHeader(header)=="1" &&
             (!headers.Contains("Origin") || headers.GetHeader("Origin")==Origin.TrimEnd('/'));
     }
@@ -621,42 +563,6 @@ class Watchkeeper:Window
             }
         }
     }
-    void FinishTrackingUpdate() {
-        try {
-            while(IsLoaded) {
-                var result=TrackingUpdate.Installed();
-                string message;
-                switch(result) {
-                    case TrackingUpdate.Result.Skipped:
-                    case TrackingUpdate.Result.Current:
-                        return;
-                    case TrackingUpdate.Result.Updated:
-                        _=view.CoreWebView2.ExecuteScriptAsync("if(typeof toast==='function')toast('Live tracking updated')");
-                        return;
-                    case TrackingUpdate.Result.GameRunning:
-                        message="Close The Last Caretaker to finish updating live tracking.";
-                        break;
-                    case TrackingUpdate.Result.Modified:
-                        message="Your live tracking files were customized or installed separately. Watchkeeper left them in place. Update your custom installation manually.";
-                        break;
-                    case TrackingUpdate.Result.Unavailable:
-                        message="Watchkeeper couldn't verify an enabled live tracking installation. Check your UE4SS settings or use the latest Setup to repair live tracking.";
-                        break;
-                    case TrackingUpdate.Result.Recovery:
-                        message="Watchkeeper couldn't restore every tracking file. Keep the .wk- backup files and close the game and Watchkeeper before running the latest Setup.";
-                        break;
-                    default:
-                        message="Watchkeeper couldn't update live tracking. Close the game and any programs using the mod files. If this persists, run the latest Setup.";
-                        break;
-                }
-                var retry=result==TrackingUpdate.Result.GameRunning || result==TrackingUpdate.Result.Failed;
-                var answer=MessageBox.Show(this,"The app has updated.\n\n"+message+
-                    (retry?"\n\nTry updating live tracking again now?":""),"Watchkeeper update",
-                    retry?MessageBoxButton.YesNo:MessageBoxButton.OK,MessageBoxImage.Warning);
-                if(answer!=MessageBoxResult.Yes)return;
-            }
-        } finally {installing=false;}
-    }
     async void Respond(object sender, CoreWebView2WebResourceRequestedEventArgs e){
         const string dashboard=Origin+"api/dashboard-hotkey?key=";
         if(e.Request.Method=="POST" && e.Request.Uri.StartsWith(dashboard,StringComparison.Ordinal)){
@@ -665,57 +571,20 @@ class Watchkeeper:Window
         }
         if(e.Request.Method=="POST" && e.Request.Uri==Origin+"api/launch-game"){
             var result=!TrustedAction(e.Request,"X-Watchkeeper-Launch")?"unavailable":
-                installing?"busy":Voyage.Launcher.Launch();
+                Voyage.Launcher.Launch();
             var data=new JavaScriptSerializer().Serialize(new {status=result});
             e.Response=env.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(data)),200,"OK",
                 "Content-Type: application/json; charset=utf-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff");
             return;
         }
-        const string install=Origin+"api/install-update?version=";
-        if(e.Request.Method=="POST" && e.Request.Uri.StartsWith(install,StringComparison.Ordinal)){
-            var wait=e.GetDeferral();
-            bool owner=false, restart=false;
-            string error="invalid";
-            try {
-                var version=e.Request.Uri.Substring(install.Length);
-                if(installing)error="busy";
-                else if(Voyage.Launcher.Starting)error="game";
-                else if(TrustedAction(e.Request,"X-Watchkeeper-Install")){
-                    owner=installing=true;
-                    // Return from the WebView event before opening a native modal.
-                    await System.Threading.Tasks.Task.Yield();
-                    if(IsLoaded) {
-                        error=await UpdateInstall.Run(version,()=>MessageBox.Show(this,
-                            "Download and install Watchkeeper v"+version+" from "+BuildInfo.Repository+" on GitHub?\n\n"+
-                            "This beta is unsigned. Watchkeeper will verify the download, close and reopen. "+
-                            "Keep the game closed until Watchkeeper restarts. If Setup manages your enabled live tracking mod, "+
-                            "Watchkeeper will update it too. Custom scripts, UE4SS, settings and saves stay in place.",
-                            "Watchkeeper update",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes);
-                        restart=error==null;
-                    }
-                }
-            }catch(Exception){ error="failed"; }
-            finally{
-                try {
-                    var data=restart?"{\"status\":\"restarting\"}":new JavaScriptSerializer().Serialize(new {error=error});
-                    if(IsLoaded)e.Response=env.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(data)),200,"OK",
-                        "Content-Type: application/json; charset=utf-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff");
-                }catch(Exception){ /* The helper may already be waiting for this process to exit. */ }
-                try{wait.Complete();}catch(Exception){}
-                if(restart) _=Dispatcher.BeginInvoke(new Action(()=>{installing=false;Close();}));
-                else if(owner)installing=false;
-            }
-            return;
-        }
         if(e.Request.Method=="POST" && (e.Request.Uri==Origin+"api/report/preview" || e.Request.Uri==Origin+"api/report/export" ||
                 e.Request.Uri==Origin+"api/report/shots/capture" || e.Request.Uri==Origin+"api/report/shots/attach" ||
-                e.Request.Uri==Origin+"api/report/shots/remove" || (RelayEndpoint!=null && e.Request.Uri==Origin+"api/report/send"))){
+                e.Request.Uri==Origin+"api/report/shots/remove")){
             var wait=e.GetDeferral();
             string data;
             try{
                 data=!TrustedAction(e.Request,"X-Watchkeeper-Report")?"{\"error\":\"This request was refused.\"}":
                     e.Request.Uri.EndsWith("preview",StringComparison.Ordinal)?await PreviewReport(e.Request.Content):
-                    e.Request.Uri.EndsWith("send",StringComparison.Ordinal)?await SendReport(e.Request.Content):
                     e.Request.Uri.EndsWith("shots/capture",StringComparison.Ordinal)?await CaptureShot():
                     e.Request.Uri.EndsWith("shots/attach",StringComparison.Ordinal)?await AttachShot():
                     e.Request.Uri.EndsWith("shots/remove",StringComparison.Ordinal)?RemoveShot(e.Request.Content):
@@ -723,26 +592,12 @@ class Watchkeeper:Window
             }catch(Exception ex){
                 CrashLog.Step("report failed: "+ex.GetType().FullName);
                 data=new JavaScriptSerializer().Serialize(new {error="Watchkeeper couldn't prepare the report. "+
-                    (ex is ArgumentException || ex is InvalidDataException?ex.Message:"Try again, or use Copy for Discord.")});
+                    (ex is ArgumentException || ex is InvalidDataException?ex.Message:"Try again or copy the problem description.")});
             }
             try{
                 if(IsLoaded)e.Response=env.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(data)),200,"OK",
                     "Content-Type: application/json; charset=utf-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff");
             }catch(Exception){ /* The window may have closed. */ }
-            finally{try{wait.Complete();}catch(Exception){}}
-            return;
-        }
-        const string check=Origin+"api/updates?repo=";
-        if(e.Request.Method=="GET" && e.Request.Uri.StartsWith(check,StringComparison.Ordinal)){
-            var wait=e.GetDeferral();
-            try{
-                var repo=e.Request.Uri.Substring(check.Length);
-                var permitted=e.Request.Headers.Contains("X-Watchkeeper-Check") &&
-                    e.Request.Headers.GetHeader("X-Watchkeeper-Check")=="1";
-                var data=installing?"{\"error\":\"busy\"}":permitted?await ReleaseFeed.Check(repo):"{\"error\":\"invalid\"}";
-                if(IsLoaded)e.Response=env.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(data)),200,"OK",
-                    "Content-Type: application/json; charset=utf-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff");
-            }catch(Exception){ /* A window can close during a check. */ }
             finally{try{wait.Complete();}catch(Exception){}}
             return;
         }
@@ -753,7 +608,7 @@ class Watchkeeper:Window
                 var key=req.Uri.Substring(Origin.Length);
                 if(key=="") key="index.html";
                 if(key=="api/report/info"){
-                    mime="application/json";body=Encoding.UTF8.GetBytes("{\"levels\":[\"basic\",\"standard\",\"extended\"],\"screenshots\":true,\"send\":"+(RelayEndpoint!=null?"true":"false")+"}");
+                    mime="application/json";body=Encoding.UTF8.GetBytes("{\"levels\":[\"basic\",\"standard\",\"extended\"],\"screenshots\":true,\"send\":false}");
                 }else if(key=="api/report/shots"){
                     mime="application/json";body=Encoding.UTF8.GetBytes(ShotsJson());
                 }else if(key.StartsWith("api/report/shot?sha256=",StringComparison.Ordinal)){

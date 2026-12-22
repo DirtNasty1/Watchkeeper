@@ -14,10 +14,18 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using Microsoft.Win32.SafeHandles;
 
-// A copy of the running host performs the swap. It accepts no paths, URLs,
-// digests or version numbers on its command line. Only the original host can
-// authorize the update over the local pipe before it exits.
+// Both Setup and the desktop game launcher check for running game instances.
+// Offline builds omit the legacy update helper. Its tests run in isolation.
 internal static class UpdateSwap {
+    internal static bool GameRunning() {
+        foreach(string name in new[]{"VoyageSteam-Win64-Shipping","Voyage","Voyage-Win64-Shipping"}) {
+            var processes = Process.GetProcessesByName(name);
+            foreach(var process in processes) process.Dispose();
+            if(processes.Length > 0) return true;
+        }
+        return false;
+    }
+#if UPDATE_SWAP_TEST
     const string Prefix = ".watchkeeper-update-";
     const string ZipName = "release.zip";
     const string Exe = "Watchkeeper.exe";
@@ -81,14 +89,6 @@ internal static class UpdateSwap {
         Directory.CreateDirectory(path);
         PlainFolder(path);
     }
-    internal static bool GameRunning() {
-        foreach(string name in new[]{"VoyageSteam-Win64-Shipping","Voyage","Voyage-Win64-Shipping"}) {
-            var processes = Process.GetProcessesByName(name);
-            foreach(var process in processes) process.Dispose();
-            if(processes.Length > 0) return true;
-        }
-        return false;
-    }
     static string Digest(Stream file) {
         using(var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(file)).Replace("-", "");
     }
@@ -101,9 +101,16 @@ internal static class UpdateSwap {
             const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
             var build = metadata.GetField("Version",flags);
             var repo = metadata.GetField("Repository",flags);
+            // The offline package is identified by edition and version. Neither
+            // a GitHub update source nor a report URL may be embedded in it.
+            var edition = metadata.GetField("Edition",flags);
+            var relay = metadata.GetField("RelayUrl",flags);
             return build!=null && build.IsLiteral && repo!=null && repo.IsLiteral &&
-                (string)build.GetRawConstantValue()==version && BuildInfo.Repository.Length!=0 &&
-                (string)repo.GetRawConstantValue()==BuildInfo.Repository;
+                edition!=null && edition.IsLiteral && relay!=null && relay.IsLiteral &&
+                (string)build.GetRawConstantValue()==version &&
+                (string)edition.GetRawConstantValue()=="Watchkeeper-Nexus" &&
+                (string)repo.GetRawConstantValue()==String.Empty &&
+                (string)relay.GetRawConstantValue()==String.Empty;
         }
     }
     static void CheckIdentity(byte[] bytes, string version) {
@@ -443,7 +450,6 @@ internal static class UpdateSwap {
         if(args.Length == 2 && args[0] == "--updated" && IdPattern.IsMatch(args[1])) pending = args[1];
         return false;
     }
-#if UPDATE_SWAP_TEST
     internal static void TestInstall(string app,string stage,string digest,string version,Action<string> launch,Func<bool> gameRunning) {
         Require(Same(Path.GetDirectoryName(stage),app));
         StageId(stage);

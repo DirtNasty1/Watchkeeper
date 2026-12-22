@@ -4,23 +4,16 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
-const {compare,valid,repository,github}=require('./release.js');
+const {compare,valid,repository}=require('./release.js');
 const repo='Example-Team/Watchkeeper';
-const digest='0123456789abcdef'.repeat(4);
-function release(tag,overrides={}){
- const version=tag.replace(/^v/,'');
- return {tag_name:tag,draft:false,prerelease:version.includes('-'),body:'Updated.',
-  assets:[{name:'Watchkeeper-Windows-'+version+'.zip',state:'uploaded',size:1234,digest:'sha256:'+digest}],...overrides};
-}
-
 test('Browser and CommonJS use the same version and release rules',()=>{
  const window={};
  vm.runInNewContext(fs.readFileSync(require.resolve('./release.js'),'utf8'),{window});
  const api=window.WatchkeeperRelease;
  assert.equal(api.valid('v1.2.3'),true);
- assert.equal(api.repository('https://github.com/'+repo),repo);
+ assert.equal(api.repository,undefined);
  assert.equal(api.compare('v1.0.0','1.0.0+4'),0);
- assert.equal(api.github([release('v1.2.3')],repo).version,'1.2.3');
+ assert.equal(api.github,undefined);
 });
 
 test('Strict semantic versions support prereleases, metadata, huge integers and optional v',()=>{
@@ -44,10 +37,10 @@ test('Strict semantic versions support prereleases, metadata, huge integers and 
  assert.equal(compare('1.2.3-Z','1.2.3-a'),-1);
 });
 
-test('Repository names accept only an exact owner and project or canonical GitHub page',()=>{
+test('Release tooling accepts only an exact owner and project',()=>{
  for(const name of [repo,'abc123/a_b-9.0','example/.github']){
   assert.equal(repository(name),name);
-  assert.equal(repository('https://github.com/'+name),name);
+  assert.equal(repository('https://github.com/'+name),'');
  }
  for(const name of [null,{},'',repo+'/',repo+'#tag',repo+'?key=x',repo+'.git','@'+repo,' '+repo,
   repo+'\r\n','bad--owner/project','-bad/project','bad-/project','owner/..','owner/.',
@@ -55,73 +48,7 @@ test('Repository names accept only an exact owner and project or canonical GitHu
   'http://github.com/'+repo,'https://github.com.example/'+repo,'https://github.com@evil.invalid/'+repo,
   'https://github.com:443/'+repo,'a'.repeat(40)+'/x','a/'+'b'.repeat(101)]){
   assert.equal(repository(name),'',String(name));
-  assert.throws(()=>github([],name),TypeError);
+
  }
- assert.throws(()=>github({message:'rate limit'},repo),TypeError);
-});
 
-test('Select the newest complete Windows release, regardless of date or prerelease ordering',()=>{
- const beta=release('v1.2.0-beta.10');
- const result=github([release('v1.1.9'),release('v2.0.0',{draft:true}),beta,release('1.2.0-beta.2')],repo);
- assert.deepEqual(result,{version:'1.2.0-beta.10',url:'https://github.com/'+repo+'/releases/tag/v1.2.0-beta.10',
-  notes:'Updated.',sha256:digest});
- assert.equal(github([beta,release('1.2.0')],repo).version,'1.2.0');
- const plain=release('1.2.3',{body:null});
- delete plain.assets[0].digest;
- assert.deepEqual(github([plain],repo),{version:'1.2.3',notes:'',sha256:'',
-  url:'https://github.com/'+repo+'/releases/tag/1.2.3'});
-});
-
-test('Setup uses the selected release tag, exact asset name and its own checksum',()=>{
- for(const tag of ['v1.2.0-beta.2','1.2.0+build.5']){
-  const version=tag.replace(/^v/,''),item=release(tag);
-  const name='Watchkeeper-Setup-'+version+'.exe';
-  const setup={name,state:'uploaded',size:15,digest:'sha256:'+'A'.repeat(64),browser_download_url:'https://example.invalid/'};
-  item.assets.unshift(setup);
-  const download='https://github.com/'+repo+'/releases/download/'+tag+'/'+name;
-  const found=github([item],repo);
-  assert.equal(found.sha256,digest);
-  assert.deepEqual(found.setup,{url:download,sha256:'a'.repeat(64)});
-  delete setup.digest;
-  assert.deepEqual(github([item],repo).setup,{url:download,sha256:''});
-  assert.equal(github([item,release('2.0.0')],repo).setup,undefined);
-  assert.equal(github([{...item,assets:[setup]}],repo),null);
- }
-});
-
-test('Incomplete, ambiguous or mismatched Setup assets leave a valid ZIP release unchanged',()=>{
- const item=release('v1.2.3'),expected=github([item],repo);
- const setup={name:'Watchkeeper-Setup-1.2.3.exe',state:'uploaded',size:100};
- for(const patch of [{state:'new'},{size:0},{size:'20'},{digest:'sha256:bad'},{name:'Watchkeeper-Setup-1.2.4.exe'},
-  {name:'Watchkeeper-setup-1.2.3.exe'},{name:setup.name+'.zip'},{name:'../'+setup.name}]){
-  assert.deepEqual(github([{...item,assets:[...item.assets,{...setup,...patch}]}],repo),expected);
- }
- assert.deepEqual(github([{...item,assets:[...item.assets,setup,setup]}],repo),expected);
-});
-
-test('Draft, partial, mismatched and malformed releases cannot supersede an available build',()=>{
- const fixture=release('v1.0.0'),asset=fixture.assets[0];
- const broken=[null,{},release('../../invalid'),release('1.2.3',{draft:'false'}),release('1.0.0',{body:{}}),
-  release('1.0.0',{assets:[]}),release('1.0.0',{assets:null})];
- for(const patch of [{name:'Watchkeeper-Source-1.0.0.zip'},{name:'Watchkeeper-Windows-1.0.1.zip'},
-  {state:'starter'},{state:undefined},{size:0},{size:-1},{size:'1024'},{digest:'sha256:abc'},{digest:{}}]){
-  broken.push({...fixture,assets:[null,{...asset,...patch}]});
- }
- broken.push({...fixture,assets:[{...asset,state:'starter'},asset]});
- assert.equal(github([],repo),null);
- assert.equal(github(broken,repo),null);
- assert.equal(github([...broken,release('0.4.2')],repo).version,'0.4.2');
-});
-
-test('Only the configured release page is exposed and notes stay bounded plain text',()=>{
- const item=release('v2.1.0',{html_url:'https://example.invalid/',
-  body:'<b>Hello</b>\r\n\u202e<img src=x onerror="bad()">Updated.\0'+'x'.repeat(7000)});
- item.assets[0].browser_download_url='file:///unknown';
- item.assets[0].digest='sha256:'+digest.toUpperCase();
- const result=github([item],'https://github.com/'+repo);
- assert.equal(result.url,'https://github.com/'+repo+'/releases/tag/v2.1.0');
- assert.equal(result.sha256,digest);
- assert.ok(result.notes.startsWith('Hello\nUpdated.'));
- assert.ok(result.notes.length<=4000);
- assert.doesNotMatch(result.notes,/[<>\x00\r\u202e]/);
 });

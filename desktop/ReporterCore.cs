@@ -11,10 +11,6 @@ using System.Text.RegularExpressions;
 // it. It reads files only: it never loads or starts Watchkeeper.exe, uses
 // no WPF, WebView2 or network code, and builds reports with the same
 // ReportPackage code as the Watchkeeper window.
-//
-// Phase 3 (submission) adds one step after Build: the finished
-// ReportPackage (its Id and Zip bytes, which the preview shows) is what
-// would be uploaded, after a separate consent. Nothing here changes for it.
 internal sealed class ReporterCore {
     internal string Folder;        // The reporter's own folder
     internal string AppData;       // %LOCALAPPDATA%\Watchkeeper

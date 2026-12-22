@@ -27,6 +27,7 @@ const paths={
  wave:'M2 6q2-3 5 0t5 0 5 0 5 0M2 12q2-3 5 0t5 0 5 0 5 0M2 18q2-3 5 0t5 0 5 0 5 0',
  focus:'M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0Zm-8-11v5m0 12v5M1 12h5m12 0h5m-9 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
  plus:'M5 12h14M12 5v14',minus:'M5 12h14',fit:'M9 3v6H3m12-6v6h6m0 6h-6v6M3 15h6v6',
+ info:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 11v6m0-10v.4',
  help:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM9 9a3 3 0 1 1 5 2c-1 1-2 1-2 3m0 3v.1',
  arrow:'M5 12h14m-6-6 6 6-6 6',back:'M19 12H5m6-6-6 6 6 6',close:'M6 6l12 12M18 6 6 18',
  battery:'M2 6h17v12H2Zm20 4v4M12 8l-3 4h4l-3 4',drop:'M18.5 15a6.5 6.5 0 1 1-13 0C5.5 11 12 2 12 2s6.5 9 6.5 13Z',
@@ -342,7 +343,7 @@ function showLauncher(){
  }
 }
 async function launchGame(){
- if(launching||offline||state?.gameStatus!=='closed'||updates.installing)return;
+ if(launching||offline||state?.gameStatus!=='closed')return;
  launching=true;showLauncher();
  try{
   const response=await fetch('/api/launch-game',{method:'POST',cache:'no-store',
@@ -649,26 +650,24 @@ function syncModal(){
  <p class="gap">${d.game?(d.loader?'UE4SS files detected.':'UE4SS not found.')+' '+(d.bridge?'Watchkeeper bridge detected.':'Watchkeeper bridge not detected.'):'Steam installation not detected automatically.'} See the optional folder for setup.</p>
  <button class="secondary gap" data-action="rescan">Refresh connection</button>`)
 }
-const updates=makeUpdateChecker({$,modal,icon,esc,get,set,canPrompt:()=>
+const about=makeAbout({$,modal,esc,get,set,canPrompt:()=>
  !document.hidden&&!layout.editing&&!popup&&!adding&&!launching&&!$('#locator').open&&
  !$('#layoutPicker').open&&!document.activeElement?.matches?.('input,textarea,select,[contenteditable]')});
 const feedback=makeFeedback({$,modal,icon,context:()=>WatchkeeperReport.context({get,state,data,live,slot,problem,saveError,offline})});
 const dashboardKey=makeDashboardHotkey({$,modal,icon,get,set,toast});
-$('#dialog').oncancel=e=>{if(updates.installing)e.preventDefault()};
 const actions={
  themes:themePicker,chooseCourse:()=>{$('#search').focus();results()},
  singleMonitor:dashboardKey.open,saveDashboardKey:dashboardKey.save,
  launchGame,
  feedback,
- updates:updates.open,checkAgain:updates.check,changeSource:updates.configure,
- installUpdate:()=>{flushTrail();return updates.install()},
+ about:about.open,
  showBoat:()=>{if(boat())chart.route(player(),boat())},
  alerts:alertMenu,testSound:audioAlert,nav:navMenu,history:()=>{$('#dialog').close();logFilter='trip';switchTab('book')},
  erase:()=>modal('Clear travel history?',`<p class="gap">This clears all recorded routes on this PC. Your game saves, pins and notes stay intact.</p><button class="secondary gap" data-action="eraseConfirm">Clear all routes</button>`),
  eraseConfirm:()=>{trail=[];dirtyHistory=true;flushTrail();$('#dialog').close();render()},
- full:async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{toast('Use F11 to change full screen mode.')}},sync:syncModal,close:()=>{if(!updates.installing)$('#dialog').close()},
+ full:async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{toast('Use F11 to change full screen mode.')}},sync:syncModal,close:()=>{$('#dialog').close()},
  rescan:async()=>{cooldown=0;lastTag='';await poll();syncModal()},
- help:()=>modal('Chart controls',`<div class="commands gap2"><kbd>Drag</kbd>Pan the chart<kbd>Scroll</kbd>Zoom at the cursor<kbd>Right-click</kbd>Add a custom pin<kbd>/</kbd>Find a place or grid coordinate<kbd>F</kbd>Toggle player follow<kbd>Esc</kbd>Back to overview</div><hr><p>The Auto dashboard follows your activity. Aboard shows your backpack and ship storage when you leave the helm. Explore shows the way back to your boat. When deck contact is unknown, Watchkeeper estimates it from your position. Pick any view to keep it open.</p><p class="gap">Use the gear at the top right to switch between Dark Helm and Classic. The ocean contours in Dark Helm are decorative. The Aboard deck plan shows approximate locations relative to the ship. Search ship storage or select a box to highlight it. Choose Clear in Box locator to remove the search and all highlights.</p><p class="gap">Edit layout customizes the current view. Drag panels to move them or drag their bottom corners to resize. Arrow keys move the focused panel. Shift + arrows resize it. Use Panels to choose which ones appear. Reset then Save layout restores the original view.</p><p class="gap">Use the Player, Boat or 8×8 button to change navigation mode, rotate the chart and manage travel history. Auto uses the helm state when available, then estimates from movement. Heading follows the bow while steering. Course indicates movement when rotation is unavailable. Boat speed is in knots. The Surface Runner uses km/h. With an older live tracking mod, choose 8×8 manually while driving and return to Auto when you get out. ETA assumes a steady speed. Bearings are clockwise from north. Routes show straight-line distance, with approximate destinations. The shaded area comes from the explored grid in your save.</p><p class="gap">Select Alerts to change thresholds. Grid readings include connected storage. Boat readings come directly from the vessel. A saved reading covers the main tank or battery only. Pin a quest from its details to keep it on the chart.</p><p class="gap">Unofficial companion for The Last Caretaker. <a target="_blank" rel="noopener" href="https://thelastcaretakergame.org/guides/map-locations">Community location reference</a></p>`),
+ help:()=>modal('Chart controls',`<div class="commands gap2"><kbd>Drag</kbd>Pan the chart<kbd>Scroll</kbd>Zoom at the cursor<kbd>Right-click</kbd>Add a custom pin<kbd>/</kbd>Find a place or grid coordinate<kbd>F</kbd>Toggle player follow<kbd>Esc</kbd>Back to overview</div><hr><p>The Auto dashboard follows your activity. Aboard shows your backpack and ship storage when you leave the helm. Explore shows the way back to your boat. When deck contact is unknown, Watchkeeper estimates it from your position. Pick any view to keep it open.</p><p class="gap">Use the gear at the top right to switch between Dark Helm and Classic. The ocean contours in Dark Helm are decorative. The Aboard deck plan shows approximate locations relative to the ship. Search ship storage or select a box to highlight it. Choose Clear in Box locator to remove the search and all highlights.</p><p class="gap">Edit layout customizes the current view. Drag panels to move them or drag their bottom corners to resize. Arrow keys move the focused panel. Shift + arrows resize it. Use Panels to choose which ones appear. Reset then Save layout restores the original view.</p><p class="gap">Use the Player, Boat or 8×8 button to change navigation mode, rotate the chart and manage travel history. Auto uses the helm state when available, then estimates from movement. Heading follows the bow while steering. Course indicates movement when rotation is unavailable. Boat speed is in knots. The Surface Runner uses km/h. With an older live tracking mod, choose 8×8 manually while driving and return to Auto when you get out. ETA assumes a steady speed. Bearings are clockwise from north. Routes show straight-line distance, with approximate destinations. The shaded area comes from the explored grid in your save.</p><p class="gap">Select Alerts to change thresholds. Grid readings include connected storage. Boat readings come directly from the vessel. A saved reading covers the main tank or battery only. Pin a quest from its details to keep it on the chart.</p><p class="gap">Unofficial companion for The Last Caretaker. Location reference from thelastcaretakergame.org</p>`),
  back:overview,zoomIn:()=>chart.zoomAt(1.45),zoomOut:()=>chart.zoomAt(1/1.45),fit:()=>chart.fit(),
  follow:()=>player()?chart.toggle():toast('Waiting for a player position'),locate:()=>chart.center(site(selection),Math.max(chart.view().zoom,18)),
  sea:()=>popup==='sea'?closePop():pop('sea','<button class="result" data-action="openSea">Open Sea</button><button class="result" data-action="ice">Frozen Sea</button>'),
@@ -765,7 +764,7 @@ $('#locator').onclose=()=>{if(!$('#locator').open)locator=null};
 $('#locator').onclick=e=>{if(e.target===$('#locator'))$('#locator').close()};
 document.addEventListener('keydown',e=>{
  if(layout.keyboard(e)||$('#locator').open)return;
- if($('#dialog').open){if(e.key==='Enter'&&e.target===$('#updateRepo')){e.preventDefault();updates.check();return}if(e.key==='Enter'&&$('#pinName'))actions.addPin();return}
+ if($('#dialog').open){if(e.key==='Enter'&&$('#pinName'))actions.addPin();return}
  if(e.key==='Escape'){if(popup){closePop();$('#search').blur()}else if(adding)pinning(false);else if(tab==='chart')overview();else switchTab('chart');return}
  if(tab==='storage'&&e.key==='/'&&!e.target.matches('input,textarea,select')&&!e.ctrlKey&&!e.altKey&&!e.metaKey){e.preventDefault();$('#cargo-query')?.focus();return}
  if(e.target===$('#search')&&e.key==='Enter'){$('#popover .result')?.click();$('#search').blur();return}
@@ -864,7 +863,7 @@ async function poll(){
   if(retry){retry=false;queueMicrotask(poll)}
  }
 }
-render();poll();setInterval(()=>{updates.tick();return poll()},1000);setInterval(pollPose,50);
+render();poll();setInterval(()=>{about.tick();return poll()},1000);setInterval(pollPose,50);
 window.watchkeeperReady=true;
-if(window.location?.origin==='https://watchkeeper.invalid')void updates.startup();
+if(window.location?.origin==='https://watchkeeper.invalid')void about.startup();
 

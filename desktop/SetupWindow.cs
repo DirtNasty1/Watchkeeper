@@ -65,7 +65,7 @@ internal sealed class SetupWindow : Window {
         header.Children.Add(new Image { Source=new DrawingImage(logo), Width=48, Height=48, Margin=new Thickness(0,0,15,0) });
         var identity = new StackPanel();
         identity.Children.Add(new TextBlock { Text="Watchkeeper", FontSize=24, FontWeight=FontWeights.SemiBold });
-        identity.Children.Add(Note("The Last Caretaker   /   v" + BuildInfo.Version));
+        identity.Children.Add(Note("Nexus Edition   /   v" + BuildInfo.Version));
         header.Children.Add(identity);
         DockPanel.SetDock(header,Dock.Top);
         shell.Children.Add(header);

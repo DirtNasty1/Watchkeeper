@@ -1,15 +1,17 @@
 WATCHKEEPER  |  The Last Caretaker
-Windows companion, beta
+Beta 11  |  Nexus Mods edition for Windows
 
 INSTALL
-1. Download Watchkeeper-Setup-0.1.0-beta.11.exe under Assets.
-   https://github.com/DirtNasty1/Watchkeeper/releases/tag/v0.1.0-beta.11
-2. Close The Last Caretaker and Watchkeeper, then run Setup. The default installation reads your saves without any mods. For live tracking or automatic launch, see the optional steps below.
-3. Choose Install, then Launch Watchkeeper. Click Launch Game to start The Last Caretaker through Steam. Start a new game or load a world and check Save source using the top-right status button.
+1. Choose Manual download on the Watchkeeper page on Nexus Mods. Extract the ZIP outside the game folder. No mod manager is needed.
+2. Close The Last Caretaker, Watchkeeper and the problem reporter. Run Watchkeeper-Setup-0.1.0-beta.11.exe from the extracted folder. This beta is unsigned, so Windows may show an unknown publisher warning.
+3. Leave both game options off to use saves alone. For live tracking or automatic launch, see LIVE TRACKING below.
+4. Choose Install or Apply changes, then Launch Watchkeeper. Load a world and check Save source using the top-right status button.
+
+The GitHub and Nexus editions share one installation folder and profile. Setup replaces the installed edition. Your layouts, pins and settings stay on this PC. Use the Nexus installer for future manual updates.
 
 No saves yet? You can install Watchkeeper first. Save once in the game or wait for an autosave. Watchkeeper detects it automatically. With live tracking enabled, your position can appear as soon as the world loads.
 
-Setup installs for your Windows account and adds a Start menu entry. You can turn off Create a desktop shortcut. If needed, select Get WebView2 to install Microsoft's runtime.
+Setup installs for your Windows account and adds a Start menu entry. The desktop shortcut is optional. If needed, install the Microsoft Edge WebView2 Runtime separately.
 https://developer.microsoft.com/microsoft-edge/webview2/
 
 LAUNCH GAME
@@ -24,30 +26,13 @@ Watchkeeper remembers the window size, position and maximized state when you qui
 
 If a key is already in use, open Watchkeeper from the taskbar and pick another one. Choose Off to disable the shortcut. The shortcut is active only in Watchkeeper or The Last Caretaker.
 
-FEEDBACK
-Choose Feedback, then Report a bug or Suggest a feature. Enter a summary and details. Open on GitHub sends the draft and app version to GitHub. Sign in there, review and submit to post it publicly. You can also use Copy for Discord, then paste and send the draft yourself. Keep personal information and save files out of public reports.
+FEEDBACK AND LOCAL REPORTS
+Choose Feedback to write a bug report or suggestion. Copy the text if you want to share it yourself. To save a diagnostic archive, choose how much information to include, select Preview report, review the files and click Save ZIP. If the dashboard will not open, choose Watchkeeper problem report in Start or run Watchkeeper.Reporter.exe in the installation folder.
 
-To save a problem report with diagnostic information, open Feedback, choose the diagnostics level and select Preview report, then Save ZIP, or tick the box and choose Send report to send it to the Watchkeeper developers. If Watchkeeper won't open, use "Watchkeeper problem report" in the Start menu or run Watchkeeper.Reporter.exe from the Watchkeeper folder. You can add up to 3 screenshots (Capture Watchkeeper window, or Attach screenshot); they are resized and their hidden details removed, and the preview shows each one. Personal details, including your Steam account and display names, are removed from the text automatically, not from screenshots. To know your Steam names, Watchkeeper reads Steam's list of accounts on this PC locally, only for this; they are never included, saved or sent. Other players' names may not be removed, so check the preview. The Standard and Extended levels also include hardware details (processor, memory, graphics card and driver, monitors). Nothing is sent unless you tick the box and choose Send report. Sent reports pass through Watchkeeper's relay on Cloudflare, which sees your IP address but keeps only a scrambled form of it for two days, and are posted to a private developer channel on Discord. They are deleted after 90 days; for unresolved problems the developers may keep the written summary, without the files or screenshots.
+Standard and Extended reports can include hardware information. Watchkeeper reads Steam's local account list only to help filter names from the text. The filter can miss short names or other players' names. You can attach up to three screenshots. Images are re-encoded to remove metadata, but visible details remain. Check everything before sharing. The Nexus edition does not upload reports.
 
-UPDATES
-Starting with Beta 5, the official Windows app checks GitHub for new releases, including betas, when it opens and every 30 minutes while it runs. You can also click Check for updates at the bottom of the window.
-
-Watchkeeper opens the patch notes automatically once for each new version it finds. Choose Later to keep playing. Update available stays at the bottom of the window so you can return to the notes. Watchkeeper downloads and installs the update only after you confirm.
-
-If you missed the notes before installing, What's new in Watchkeeper shows them on first launch, even offline. Click Got it to dismiss them. When no newer update is available, Check for updates also shows the notes for the version you're running.
-
-Still on Beta 4? Look for Update available at the bottom of the window or click Check for updates. Automatic patch notes and repeat checks start after you upgrade.
-
-When you're ready, close the game. If Watchkeeper closes too, reopen it from Start. Click Update available, choose Download & Install Update and confirm. Keep the game closed until Watchkeeper verifies the download and restarts. Your layouts, pins and settings carry over.
-
-You can upgrade directly from Beta 5 or 6, even if the older app still says mods update separately. On restart, Beta 7 updates the live tracking mod if Setup installed it and it’s still present, enabled and unmodified.
-
-Save-only installs stay save-only. The updater leaves UE4SS, automatic launch, other mods and manually installed or edited scripts unchanged. If the game reopened or a program locked the tracking script, close it and retry when prompted.
-
-Custom builds and the Node.js viewer only check when you click Check for updates. If asked, paste the project's public GitHub address and choose Check and save.
-
-If the install button is missing, download the latest Setup EXE. You can also use Setup to enable live tracking, repair missing files, install UE4SS or change automatic launch. Close the game and Watchkeeper before running Setup. Back up custom scripts before switching to a Setup-managed installation. If download verification fails, check the release and its checksum before retrying.
-https://github.com/DirtNasty1/Watchkeeper/releases
+MANUAL UPDATES
+Open About to see your version and patch notes. Check the Watchkeeper page on Nexus Mods in your browser. Download and extract the new archive. Close the game, Watchkeeper and the problem reporter. Run the new Setup, review your options and choose Apply changes. Keep Live tracking selected if you use it. Open About to verify the new version.
 
 OPTIONAL NODE.JS VIEWER
 Extract the source ZIP. Follow README.md to restore the decoder and build the optional mod. In the project folder, double-click Start Watchkeeper.cmd. Move the viewer to your second monitor. Leave the command window open while you play. Closing that window ends syncing. If the viewer doesn't open, use http://127.0.0.1:47637 in Edge or Chrome while the launcher runs.
@@ -63,7 +48,7 @@ Back up any existing saves. Close the game and Watchkeeper and run Setup.
 
 If Game connection reports a loader error, check that UE4SS supports your game build. You can use Watchkeeper without mods while you troubleshoot.
 
-The bridge can send up to ten position and heading readings per second while moving. Resource, quest and inventory checks run about every two seconds when available. The bridge writes watchkeeper.json and watchkeeper-inventory.json under %LOCALAPPDATA%\Voyage\Saved. The viewer ignores stale readings and inventory from a different play session.
+The bridge can write up to ten position and heading readings per second while moving. Resource, quest and inventory checks run about every two seconds when available. The bridge writes watchkeeper.json and watchkeeper-inventory.json under %LOCALAPPDATA%\Voyage\Saved. The viewer ignores stale readings and inventory from a different play session.
 
 UNINSTALL
 Close the game and Watchkeeper. In Windows Settings, open Apps, then Installed apps. Find Watchkeeper and choose Uninstall. Your saves and Watchkeeper settings stay on your PC. The shared UE4SS loader stays installed.

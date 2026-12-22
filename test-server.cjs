@@ -27,9 +27,12 @@ async function run(){
  assert.equal((await fetch(base+'/settings.json')).status,404);
  const info=await(await fetch(base+'/api/update-info')).json();
  assert.equal(info.version,require('./package.json').version);
- assert.equal((await fetch(base+'/api/updates?repo=invalid/test')).status,403);
- const denied=await fetch(base+'/api/updates?repo=other.invalid',{headers:{'X-Watchkeeper-Check':'1'}});
- assert.deepEqual(await denied.json(),{error:'invalid'});
+ assert.equal(info.canInstall,false);
+ assert.equal(info.repository,'');
+ assert.equal(info.patchNotes.split('\n').filter(x=>x.startsWith('- ')).length,3);
+ assert.equal((await fetch(base+'/api/updates?repo=invalid/test')).status,404);
+ const denied=await fetch(base+'/api/updates?repo=DirtNasty1/Watchkeeper',{headers:{'X-Watchkeeper-Check':'1'}});
+ assert.equal(denied.status,404);
  assert.equal((await fetch(base+'/api/updates?repo=example/project',{headers:{'X-Watchkeeper-Check':'1',Origin:'https://example.org'}})).status,403);
  assert.equal((await fetch(base+'/api/state',{headers:{Origin:'https://example.org'}})).status,403);
  assert.equal((await fetch(base+'/api/state',{method:'POST'})).status,403);

@@ -14,8 +14,8 @@ try {
   for (const args of [
     ['build-bridge.cjs'], ['desktop/parser/build.cjs'],
     ['test-helm.cjs'], ['test-dashboard.cjs'], ['test-chart.cjs'],
-    ['test-cargo.cjs'], ['test-item-icons.cjs'], ['test-field.cjs'], ['test-instruments.cjs'], ['test-onboard.cjs'], ['test-deck.cjs'], ['test-layout-grid.cjs'], ['test-release.cjs'], ['test-updates.cjs'], ['test-discord-release.cjs'], ['test-save.cjs'], ['test-server.cjs'],
-    ['test-feedback.cjs'], ['test-report.cjs'], ['test-app.cjs'], ['relay/test/test-relay.mjs'], ['desktop/parser/test.cjs','--fixtures']
+    ['test-cargo.cjs'], ['test-item-icons.cjs'], ['test-field.cjs'], ['test-instruments.cjs'], ['test-onboard.cjs'], ['test-deck.cjs'], ['test-layout-grid.cjs'], ['test-release.cjs'], ['test-updates.cjs'], ['test-save.cjs'], ['test-server.cjs'], ['test-nexus.cjs'],
+    ['test-feedback.cjs'], ['test-report.cjs'], ['test-app.cjs'], ['desktop/parser/test.cjs','--fixtures']
   ]) {
     console.log('\nRunning ' + args.join(' '));
     const child=spawnSync(process.execPath,args,{cwd:__dirname,env,stdio:'inherit'});

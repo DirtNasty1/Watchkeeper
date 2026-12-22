@@ -2,17 +2,13 @@ param([string]$OutputDirectory, [string]$WebView2Sdk, [string]$BuildTools, [stri
 $ErrorActionPreference='Stop'
 $work = Split-Path -Parent $PSScriptRoot
 $version = (Get-Content -LiteralPath (Join-Path $work 'package.json') -Raw | ConvertFrom-Json).version
-if(!$Repository){$Repository=$env:WATCHKEEPER_REPOSITORY}
-if(!$Repository){$Repository=''}
-& node -e "const r=require(process.argv[1]);if(!r.valid(process.argv[2]) || r.repository(process.argv[3]||'')!==(process.argv[3]||''))process.exit(1)" "$work\release.js" "$version" "$Repository"
-if($LASTEXITCODE){throw 'Expected a release version and GitHub owner/repository.'}
-# Report relay: empty (no Send button) or the watchkeeper-reports Worker. The
-# same rule is in ReportSubmit.Production. -RelayTest builds may also be
-# pointed at a relay on 127.0.0.1 through WATCHKEEPER_RELAY_URL; release
-# builds never use it.
-if(!$RelayUrl){$RelayUrl=''}
-if($RelayUrl -and $RelayUrl -cnotmatch '\Ahttps://watchkeeper-reports\.watchkeeper-app\.workers\.dev/v1/reports\z'){throw 'RelayUrl must be https://watchkeeper-reports.watchkeeper-app.workers.dev/v1/reports.'}
-$relayDefine=@(); if($RelayTest){$relayDefine=@('/define:REPORT_RELAY_TEST')}
+if($RelayUrl -or $RelayTest){throw 'This Nexus build does not support a report relay.'}
+# Keep the source repository parameter for compatibility with the build command.
+# Shipping metadata may not advertise any update or report endpoint.
+$Repository=''
+$RelayUrl=''
+& node -e "if (!require(process.argv[1]).valid(process.argv[2])) process.exit(1)" "$work\release.js" "$version"
+if($LASTEXITCODE){throw 'Expected a valid release version.'}
 $coreVersion=($version -split '[-+]')[0]
 $output = Join-Path $work 'dist\Watchkeeper'
 if($OutputDirectory){$output=[IO.Path]::GetFullPath($OutputDirectory)}
@@ -35,6 +31,7 @@ using System.Reflection;
 [assembly: AssemblyInformationalVersion("$version")]
 internal static class BuildInfo {
     internal const string Version = "$version";
+    internal const string Edition = "Watchkeeper-Nexus";
     internal const string Repository = "$Repository";
     internal const string RelayUrl = "$RelayUrl";
     internal const string PatchNotes = @"$($patchNotes.Replace('"','""'))";
@@ -126,12 +123,13 @@ using System.Reflection;
 [assembly: AssemblyInformationalVersion("$version")]
 internal static class BuildInfo {
     internal const string Version = "$version";
+    internal const string Edition = "Watchkeeper-Nexus";
     internal const string Repository = "$Repository";
     internal const string RelayUrl = "$RelayUrl";
 }
 "@
-$reporterArgs=@('/nologo','/target:winexe','/optimize+','/platform:x86',"/win32icon:$PSScriptRoot\watchkeeper.ico","/out:$reporter",'/main:ReporterProgram')+$relayDefine
-foreach($file in 'System.dll','System.Core.dll','System.Net.Http.dll','System.Web.Extensions.dll','System.IO.Compression.dll','System.Drawing.dll','System.Windows.Forms.dll'){
+$reporterArgs=@('/nologo','/target:winexe','/optimize+','/platform:x86',"/win32icon:$PSScriptRoot\watchkeeper.ico","/out:$reporter",'/main:ReporterProgram')
+foreach($file in 'System.dll','System.Core.dll','System.Web.Extensions.dll','System.IO.Compression.dll','System.Drawing.dll','System.Windows.Forms.dll'){
     $reporterArgs+="/reference:$fx\$file"
 }
 $reporterArgs+="/resource:$work\optional\Watchkeeper\Scripts\main.lua,Watchkeeper.Live.lua"
@@ -143,8 +141,8 @@ if ($LASTEXITCODE -ne 0) {throw 'Reporter build failed'}
 Remove-Item -LiteralPath "$PSScriptRoot\ReporterAssembly.g.cs"
 $reporterHash=(Get-FileHash -LiteralPath $reporter -Algorithm SHA256).Hash
 [IO.File]::WriteAllText("$PSScriptRoot\ReporterBuild.g.cs","internal static class ReporterBuild { internal const string Sha256 = ""$reporterHash""; }",$utf8)
-$arguments=@('/nologo','/target:winexe','/optimize+','/platform:x86',"/win32icon:$PSScriptRoot\watchkeeper.ico","/out:$output\Watchkeeper.exe")+$relayDefine
-foreach($file in 'System.dll','System.Core.dll','System.Net.Http.dll','System.Web.Extensions.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Xaml.dll','WPF\PresentationCore.dll','WPF\PresentationFramework.dll','WPF\WindowsBase.dll'){
+$arguments=@('/nologo','/target:winexe','/optimize+','/platform:x86',"/win32icon:$PSScriptRoot\watchkeeper.ico","/out:$output\Watchkeeper.exe")
+foreach($file in 'System.dll','System.Core.dll','System.Web.Extensions.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Xaml.dll','WPF\PresentationCore.dll','WPF\PresentationFramework.dll','WPF\WindowsBase.dll'){
     $arguments+="/reference:$fx\$file"
 }
 foreach($file in 'Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wpf.dll'){$arguments+="/reference:$output\$file"}

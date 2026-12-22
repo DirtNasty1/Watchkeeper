@@ -731,24 +731,26 @@ async function main(){
   launch();
   await settle();
   assert.equal(updateReads,0,'The browser viewer stays offline on launch');
-  assert.equal($('#checkUpdates').id,'checkUpdates');
-  click({action:'updates'});await settle();
+  assert.match(source,/id="checkUpdates" data-action="about".*>About<\/button>/);
+  click({action:'about'});await settle();
   assert.equal(updateReads,1);
-  assert.match(html('#updateBody'),/Connect to GitHub Releases/);
+  assert.match(html('#updateBody'),/Manual updates/);
   click({action:'close'});
   assert.equal($('#dialog').open,false);
   click({action:'feedback'});await settle();
   assert.equal(updateReads,2);
   assert.equal($('#feedbackCopy').disabled,true);
-  assert.equal($('#feedbackGitHub').href,undefined);
+  assert.equal($('#feedbackGitHub'),null);
   $('#feedbackTitle').value='Heading freezes';$('#feedbackTitle').oninput();
   $('#feedbackDetails').value='Turn the boat & check the marker.';$('#feedbackDetails').oninput();
-  assert.equal(new URL($('#feedbackGitHub').href).searchParams.get('title'),'[Bug] Heading freezes');
+  await $('#feedbackCopy').onclick();
+  assert.match($('#feedbackFallback').value,/^\[Bug\] Heading freezes/);
   $('#feedbackKindSuggestion').onclick();
   assert.equal($('#feedbackTitle').value,'');
   $('#feedbackTitle').value='Bigger text';$('#feedbackTitle').oninput();
   $('#feedbackDetails').value='Increase font size';$('#feedbackDetails').oninput();
-  assert.equal(new URL($('#feedbackGitHub').href).searchParams.get('title'),'[Suggestion] Bigger text');
+  await $('#feedbackCopy').onclick();
+  assert.match($('#feedbackFallback').value,/^\[Suggestion\] Bigger text/);
   click({action:'close'});click({action:'feedback'});await settle();
   assert.equal($('#feedbackTitle').value,'Bigger text');
   $('#feedbackKindBug').onclick();
@@ -759,7 +761,7 @@ async function main(){
   assert.equal($('#feedbackFallback').selectionEnd,$('#feedbackFallback').value.length);
   $('#feedbackClear').onclick();
   assert.equal($('#feedbackTitle').value,'');
-  assert.equal($('#feedbackGitHub').href,undefined);
+  assert.equal($('#feedbackGitHub'),null);
   $('#feedbackClear').onclick();assert.equal($('#feedbackTitle').value,'Heading freezes');
   click({action:'close'});
   assert.equal(saveReads,1);
@@ -916,29 +918,28 @@ async function main(){
   await checkLayouts();
   await checkTransitions();
   const updateRequests=[];
-  const repo='DirtNasty1/Watchkeeper';
   launch({location:{origin:'https://watchkeeper.invalid'},async fetch(url,options){
     if(!url.startsWith('/api/update')&&!url.startsWith('/api/install-update'))return globals.fetch(url,options);
     updateRequests.push(url);
-    if(url==='/api/update-info')return {ok:true,json:async()=>({version:'0.1.0-beta.2',repository:repo,canInstall:true})};
-    if(url==='/api/updates?repo='+repo && options.headers['X-Watchkeeper-Check']==='1')
-      return {ok:true,json:async()=>[{tag_name:'v0.1.0-beta.3',draft:false,assets:[
-        {name:'Watchkeeper-Windows-0.1.0-beta.3.zip',state:'uploaded',digest:'sha256:'+'4'.repeat(64)}]}]};
+    if(url==='/api/update-info')return {ok:true,json:async()=>({
+      version:'0.1.0-beta.11',canInstall:true,repository:'old/repo',patchNotes:'- First\n- Second\n- Third'
+    })};
     throw Error('Unexpected update request '+url);
   }});
   await settle();
   assert.equal($('#dialog').open,true);
   assert.match(html('#updateBody'),/Patch notes/);
-  assert.match(html('#updateBody'),/Later/);
-  assert.match(html('#checkUpdates'),/Update available/);
-  assert.ok($('#checkUpdates').classList.contains('updateReady'));
+  assert.match(html('#updateBody'),/<li>First<\/li><li>Second<\/li><li>Third<\/li>/);
+  assert.match(html('#updateBody'),/Manual updates/);
+  assert.doesNotMatch(html('#updateBody'),/href=|installUpdate|updateRepo/);
   click({action:'close'});await periodic();
   assert.equal($('#dialog').open,false);
-  click({action:'updates'});await settle();
-  assert.match(html('#updateBody'),/Download &amp; Install Update/);
+  click({action:'about'});await settle();
+  assert.match(html('#updateBody'),/Nexus Mods/);
+  assert.match(html('#updateBody'),/0\.1\.0-beta\.11/);
   click({action:'close'});await periodic();await settle();
-  assert.deepEqual(updateRequests,['/api/update-info','/api/updates?repo='+repo]);
-  console.log('Desktop opens patch notes once and keeps the update available after Later.');
+  assert.deepEqual(updateRequests,['/api/update-info']);
+  console.log('Desktop shows bundled Nexus notes once and About only reads the installed version.');
   console.log('App integration passed for custom layouts, view transitions, automatic dashboard views, inventory changes, navigation, subsecond turns, live and saved readings, quest pins, settings, storage chart links, history and disconnects.');
 }
 main().catch(error=>{console.error(error);process.exitCode=1});

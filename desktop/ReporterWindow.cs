@@ -10,8 +10,8 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 
 // Watchkeeper.Reporter.exe: saves a problem report when Watchkeeper itself
-// can't open. Standard Windows controls only; nothing is sent unless the
-// player ticks the consent box in the preview and clicks Send.
+// can't open. Standard Windows controls only. The Nexus edition previews
+// reports locally and exports them to ZIP at the player's request.
 internal static class ReporterProgram {
     const string ShowEvent=@"Local\Watchkeeper.Reporter.Show";
     static ReporterCore core;
@@ -105,9 +105,7 @@ internal sealed class ReporterWindow : Form {
             grid.Controls.Add(new Label{Text=name,AutoSize=true,Anchor=AnchorStyles.Left|AnchorStyles.Top,Padding=new Padding(0,4,8,0)});
             grid.Controls.Add(c);
         };
-        wide(Wrapped(ReportSubmit.Endpoint(BuildInfo.RelayUrl)!=null?
-            "Describe the problem, choose how much diagnostic information to include, then preview the report. "+
-            "You can send it to the Watchkeeper developers or save it as a ZIP. Nothing is sent unless you choose to.":
+        wide(Wrapped(
             "Describe the problem, choose how much diagnostic information to include, then preview and save the report. "+
             "Nothing is sent from this PC."));
         foreach(var note in core.Notes())wide(Wrapped(note));
@@ -264,7 +262,7 @@ internal sealed class ReporterWindow : Form {
         Busy(false,"");
         if(error!=null){MessageBox.Show(this,error,Text,MessageBoxButtons.OK,MessageBoxIcon.Warning);return;}
         ReportScreenshot removed;
-        using(var view=new ReportPreview(package,ReportSubmit.Endpoint(BuildInfo.RelayUrl),BuildInfo.Version)) {
+        using(var view=new ReportPreview(package)) {
             view.ShowDialog(this);
             removed=view.Removed;
         }
@@ -290,13 +288,6 @@ internal sealed class ReporterWindow : Form {
 internal sealed class ReportPreview : Form {
     readonly ReportPackage package;
     readonly List<ReportFile> files;
-    readonly string endpoint,version;
-    readonly CancellationTokenSource closing=new CancellationTokenSource();
-    Button send,save,back;
-    CheckBox consent;
-    Label status;
-    bool sending,sent;
-    ReportSendSession session;
     Button removeShot;
     internal ReportScreenshot Removed;   // Set when the player removes a screenshot here
     readonly PictureBox picture=new PictureBox{Dock=DockStyle.Fill,SizeMode=PictureBoxSizeMode.Zoom,BackColor=Color.Black,Visible=false};
@@ -306,20 +297,8 @@ internal sealed class ReportPreview : Form {
 
     [DllImport("shell32.dll")] static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid id,uint flags,IntPtr token,out IntPtr path);
 
-    internal const string ConsentText="Send this report and every file listed above to the Watchkeeper developers.";
-    internal static string ConsentFor(int screenshots) {
-        return screenshots==0?ConsentText:"Send this report, every file listed above and the "+(screenshots==1?"screenshot":screenshots+" screenshots")+
-            " to the Watchkeeper developers.";
-    }
-    internal const string PrivacyText="Reports pass through Watchkeeper's relay on Cloudflare, which sees your IP address but keeps only a scrambled form of it "+
-        "for two days to limit abuse. They are posted to a private channel on the Watchkeeper Discord server that only the developers can read, "+
-        "and are deleted after 90 days. For unresolved problems the developers may keep the written summary, without the files or screenshots. "+
-        "Cloudflare's and Discord's privacy policies apply. To have a report removed sooner, ask with its report ID.";
-
-    internal ReportPreview(ReportPackage package,string endpoint,string version) {
+    internal ReportPreview(ReportPackage package) {
         this.package=package;
-        this.endpoint=endpoint;
-        this.version=version;
         files=package.Contents();
         Text="Report preview "+package.Id;
         Font=SystemFonts.MessageBoxFont;
@@ -328,10 +307,9 @@ internal sealed class ReportPreview : Form {
         MinimumSize=new Size(640,480);
         Size=new Size(900,640);
         ShowInTaskbar=false;
-        var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,Padding=new Padding(12)};
+        var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(12)};
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.Controls.Add(new Label{AutoSize=true,MaximumSize=new Size(860,0),Padding=new Padding(0,0,0,8),
             Text="Report "+package.Id+": "+files.Count+" files, "+Bytes(package.Zip.Length)+" as a ZIP"+
@@ -343,42 +321,20 @@ internal sealed class ReportPreview : Form {
         split.Panel2.Controls.Add(picture);
         picture.Disposed+=(s,e)=>{if(picture.Image!=null)picture.Image.Dispose();};
         layout.Controls.Add(split);
-        // Sending: only with a relay configured, only after the box is ticked
-        // for this report, only when Send is clicked. Nothing is contacted
-        // before that, and saving the ZIP stays available whatever happens.
-        var sendBox=new FlowLayoutPanel{FlowDirection=FlowDirection.TopDown,Dock=DockStyle.Fill,AutoSize=true,WrapContents=false,
-            Padding=new Padding(0,8,0,0),Visible=endpoint!=null};
-        consent=new CheckBox{Text=ConsentFor(package.Screenshots.Count),AutoSize=true,MaximumSize=new Size(860,0)};
-        sendBox.Controls.Add(consent);
-        sendBox.Controls.Add(new Label{Text=PrivacyText,AutoSize=true,MaximumSize=new Size(860,0),Padding=new Padding(16,2,0,0)});
-        status=new Label{AutoSize=true,MaximumSize=new Size(860,0),Padding=new Padding(0,6,0,0)};
-        sendBox.Controls.Add(status);
-        layout.Controls.Add(sendBox);
         var buttons=new FlowLayoutPanel{FlowDirection=FlowDirection.RightToLeft,Dock=DockStyle.Fill,AutoSize=true,Padding=new Padding(0,8,0,0)};
-        back=new Button{Text="Back",AutoSize=true,DialogResult=DialogResult.Cancel};
-        save=new Button{Text="Save ZIP…",AutoSize=true};
-        send=new Button{Text="Send report",AutoSize=true,Enabled=false,Visible=endpoint!=null};
+        var back=new Button{Text="Back",AutoSize=true,DialogResult=DialogResult.Cancel};
+        var save=new Button{Text="Save ZIP",AutoSize=true};
         removeShot=new Button{Text="Remove screenshot",AutoSize=true,Enabled=false,Visible=package.Screenshots.Count>0};
         buttons.Controls.Add(back);
         buttons.Controls.Add(save);
-        buttons.Controls.Add(send);
         buttons.Controls.Add(removeShot);
         layout.Controls.Add(buttons);
-        consent.CheckedChanged+=(s,e)=>{if(!sending && !sent)send.Enabled=consent.Checked;};
-        var oversize=endpoint!=null?ReportSubmit.OversizeMessage(package):null;
-        if(oversize!=null) {
-            // Too large to send: say so before anything is ticked. Saving is unchanged.
-            consent.Enabled=false;
-            status.Text=oversize;
-        }
         removeShot.Click+=(s,e)=>{
             int n=list.SelectedIndex-files.Count;
-            if(sending || n<0 || n>=package.Screenshots.Count)return;
+            if(n<0 || n>=package.Screenshots.Count)return;
             Removed=package.Screenshots[n];
             DialogResult=DialogResult.Retry;
         };
-        send.Click+=async(s,e)=>await Send();
-        FormClosing+=(s,e)=>closing.Cancel();
         Controls.Add(layout);
         CancelButton=back;
         foreach(var f in files)list.Items.Add(f.Name+"  ("+Bytes(System.Text.Encoding.UTF8.GetByteCount(f.Text))+")");
@@ -388,41 +344,15 @@ internal sealed class ReportPreview : Form {
             int at=list.SelectedIndex;
             if(at<0)return;
             bool image=at>=files.Count;
-            removeShot.Enabled=image && !sending && !sent;
+            removeShot.Enabled=image;
             picture.Visible=image;text.Visible=!image;
             if(!image){text.Text=files[at].Text.Replace("\r\n","\n").Replace("\n","\r\n");return;}
-            // Shown from the exact bytes that will be sent and saved.
+            // Shown from the exact bytes that will be saved.
             if(picture.Image!=null){picture.Image.Dispose();picture.Image=null;}
             using(var m=new MemoryStream(package.Screenshots[at-files.Count].Jpeg,false))using(var img=Image.FromStream(m))picture.Image=new Bitmap(img);
         };
         if(files.Count>0)list.SelectedIndex=0;
         save.Click+=(s,e)=>Save();
-    }
-    async Task Send() {
-        if(sending || sent || !consent.Checked)return;
-        sending=true;
-        send.Enabled=save.Enabled=consent.Enabled=false;
-        send.Text="Sending…";
-        status.Text="Sending report "+package.Id+"…";
-        removeShot.Enabled=false;
-        // Try again repeats only what didn't arrive, never the report itself once it has.
-        if(session==null)session=new ReportSendSession(package,"reporter",version,endpoint);
-        string message;
-        try {
-            message=await session.Run(consent.Checked,closing.Token);
-        } catch(OperationCanceledException) {
-            return;   // The window closed.
-        } catch(Exception e) {
-            message=new SendOutcome{Result=SendResult.Unavailable,ReportId=package.Id,Code=e.GetType().Name}.Message;
-        }
-        if(IsDisposed)return;
-        sending=false;
-        sent=session.Complete;
-        status.Text=message;
-        save.Enabled=true;
-        consent.Enabled=!sent && !session.ReportArrived;
-        send.Text=sent?"Sent":session.ReportArrived?"Try again (screenshots)":"Try again";
-        send.Enabled=!sent && consent.Checked;
     }
     static string Bytes(long bytes) {
         return bytes<1024?bytes+" bytes":bytes<1048576?(bytes/1024.0).ToString("0.0")+" KB":(bytes/1048576.0).ToString("0.0")+" MB";
@@ -444,7 +374,7 @@ internal sealed class ReportPreview : Form {
                 ReporterCore.Save(package,dialog.FileName);
                 package.Saved=dialog.FileName;
                 MessageBox.Show(this,"Saved report "+package.Id+":\n\n"+dialog.FileName+
-                    "\n\nAttach this file when you report the problem.",Text,MessageBoxButtons.OK,MessageBoxIcon.Information);
+                    "\n\nCheck for private details before sharing the ZIP.",Text,MessageBoxButtons.OK,MessageBoxIcon.Information);
                 DialogResult=DialogResult.OK;
             } catch(Exception e) {
                 MessageBox.Show(this,"The report could not be saved ("+e.GetType().Name+"). Choose another folder.",Text,

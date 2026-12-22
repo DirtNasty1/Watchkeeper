@@ -1,5 +1,4 @@
-// Watchkeeper. Local game data stays on this computer. Only an explicit
-// update check requests public release metadata from the GitHub API.
+// Watchkeeper Nexus edition. The optional Node viewer serves only localhost.
 'use strict';
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
 const {Worker,isMainThread,parentPort,workerData}=require('node:worker_threads');
@@ -150,34 +149,11 @@ function decode(slot){
  return p;
 }
 const whitelist={'/':'index.html','/app.js':'app.js','/ports.js':'ports.js','/chart.js':'chart.js','/style.css':'style.css','/mark.svg':'mark.svg','/ship.svg':'ship.svg','/helm.js':'helm.js','/cargo.js':'cargo.js','/cargo.css':'cargo.css','/dashboard.js':'dashboard.js','/deck.js':'deck.js','/deck.css':'deck.css','/layout-grid.js':'layout-grid.js','/layout.js':'layout.js','/layout.css':'layout.css','/layout-panels.css':'layout-panels.css','/release.js':'release.js','/updates.js':'updates.js','/updates.css':'updates.css'};
-const releases=require('./release.js');
 for(const name of ['feedback-model.js','feedback.js','feedback.css','report-model.js','hotkey.js','item-icons.js','item-icons.css','chart-skin.js','dark-helm.css','field.css','field.js','instruments.css','instruments.js','onboard.css','onboard.js'])whitelist['/'+name]=name;
-const updateInfo={version:require('./package.json').version,repository:releases.repository(env.WATCHKEEPER_REPOSITORY||'')};
-let checking=false;
-async function checkUpdates(repo,fetcher=fetch){
- if(!repo||releases.repository(repo)!==repo||updateInfo.repository&&repo!==updateInfo.repository)return {error:'invalid'};
- if(checking)return {error:'busy'};
- checking=true;
- try{
-  const response=await fetcher('https://api.github.com/repos/'+repo+'/releases?per_page=50',{
-   method:'GET',redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(10000),
-   headers:{'User-Agent':'Watchkeeper-Update-Check/1.0','Accept':'application/vnd.github+json'}
-  });
-  if(response.status!==200){
-   await response.body?.cancel();
-   return {error:response.status===404?'missing':[403,429].includes(response.status)?'limit':'unavailable'};
-  }
-  const parts=[];let bytes=0;
-  for await(const chunk of response.body){
-   bytes+=chunk.byteLength;
-   if(bytes>2097152)return {error:'invalid'};
-   parts.push(chunk);
-  }
-  const rows=JSON.parse(Buffer.concat(parts).toString('utf8'));
-  return Array.isArray(rows)?rows:{error:'invalid'};
- }catch(e){return {error:e.name==='TimeoutError'?'timeout':'unavailable'}}
- finally{checking=false}
-}
+// The local About dialog never needs a network request.
+const patchNotes=fs.readFileSync(join(__dirname,'release-notes.md'),'utf8')
+ .replace(/\r\n/g,'\n').split(/^## /m)[1].split('\n').slice(1).join('\n').trim();
+const updateInfo={version:require('./package.json').version,repository:'',canInstall:false,patchNotes};
 function serve(){
  const server=http.createServer(async(req,res)=>{
   const send=(type,data,code=200)=>{
@@ -195,10 +171,6 @@ function serve(){
     return send(({html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml'})[asset.split('.').pop()],fs.readFileSync(join(__dirname,asset)));
    }
    if(route==='/api/update-info')return json(updateInfo);
-   if(route==='/api/updates'){
-    if(req.headers['x-watchkeeper-check']!=='1')return json({},403);
-    return json(await checkUpdates(u.searchParams.get('repo')));
-   }
    if(route==='/api/live')return json(position());
    if(route==='/api/state'){
     const live=position();
@@ -215,7 +187,7 @@ function serve(){
  });
  server.on('error',async e=>{
   if(e.code==='EADDRINUSE'){
-   const active=await fetch(url+'/api/state',{signal:AbortSignal.timeout(1500)}).then(r=>r.json()).catch(()=>null);
+   const active=await fetch(url+'/api/state',{redirect:'error',signal:AbortSignal.timeout(1500)}).then(r=>r.json()).catch(()=>null);
    if(active?.app==='watchkeeper'){openWindow();return}
   }
   console.error('Cannot start local viewer:',e.message);process.exitCode=1;
@@ -241,5 +213,5 @@ async function loadInWorker(slot){
 }
 if(!isMainThread)loadInWorker(workerData).catch(e=>{setImmediate(()=>{throw e})});
 else if(require.main===module)serve();
-module.exports={position,scan,diagnostic,locate,serve,checkUpdates};
+module.exports={position,scan,diagnostic,locate,serve};
 

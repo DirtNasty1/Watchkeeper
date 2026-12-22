@@ -10,11 +10,9 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 
-// One report = one ZIP. The preview and the upload use the same bytes, so a
-// player sees exactly what leaves the PC. Screenshots are not inside that
-// ZIP: report.json lists each one (size, dimensions, hash) and they are sent
-// separately after it. The saved ZIP is the same report plus a screenshots
-// folder. Shared by Watchkeeper.exe and the standalone reporter.
+// Both Watchkeeper and its standalone reporter create a local ZIP.
+// The preview shows the report files and the exact images included
+// in the screenshots folder when the player saves the report.
 internal static class ReportId {
     // Crockford base32: no I, L, O or U, so IDs survive being read aloud.
     const string Alphabet="0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -64,7 +62,7 @@ internal sealed class ReportDraft {
 }
 
 internal sealed class ReportPackage {
-    internal const int MaxZipBytes=7500*1024;   // Below Discord's 8 MB limit for webhook files.
+    internal const int MaxZipBytes=7500*1024;   // Same size cap as the standard edition.
     internal string Id,FileName;
     internal string Saved;   // Where the player saved it, if they did
     internal byte[] Zip;
@@ -147,7 +145,7 @@ internal sealed class ReportPackage {
         }
     }
 
-    // What Save ZIP writes: the report exactly as previewed and sent, plus
+    // Save ZIP writes the report exactly as previewed, plus
     // every screenshot. Without screenshots it is the same bytes as Zip.
     internal byte[] ExportZip() {
         if(Screenshots.Count==0)return Zip;
@@ -166,7 +164,7 @@ internal sealed class ReportPackage {
     internal string PreviewJson() {
         var list=Contents().Select(f=>(object)new Dictionary<string,object>{{"name",f.Name},
             {"bytes",Encoding.UTF8.GetByteCount(f.Text)},{"text",f.Text}}).ToList();
-        // The window shows each screenshot from the exact bytes that will be sent (by hash).
+        // The window shows each screenshot from the exact bytes that will be saved (by hash).
         var shots=Screenshots.Select((x,i)=>(object)new Dictionary<string,object>{{"name",ShotName(i+1)},{"bytes",x.Jpeg.Length},
             {"width",x.Width},{"height",x.Height},{"source",x.Source},{"sha256",x.Sha256}}).ToList();
         return new JavaScriptSerializer{MaxJsonLength=32*1024*1024}.Serialize(new Dictionary<string,object>{

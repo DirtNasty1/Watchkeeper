@@ -10,9 +10,7 @@
 #feedbackTitle,#feedbackDetails{display:block;width:100%;margin-top:7px;font-size:14px}
 #feedbackBody .feedbackPrivacy{padding-left:12px;border-left:2px solid #3e6471;line-height:1.45;color:#b7cdd6}
 .feedbackActions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-#feedbackGitHub{display:inline-flex;gap:7px;align-items:center;justify-content:center;text-decoration:none;min-height:40px}
-#feedbackGitHub:not([href]){opacity:.45;pointer-events:none}
-#feedbackGitHub:focus-visible{outline:2px solid white;outline-offset:3px}
+#feedbackCopy{display:inline-flex;gap:7px;align-items:center;justify-content:center;min-height:40px}
 .feedbackActions svg{width:16px;height:16px}
 #feedbackClear{margin-left:auto;min-height:28px}
 #feedbackStatus{color:var(--soft);font-size:12px;line-height:1.45;margin-top:-7px}

@@ -90,7 +90,7 @@ internal static class ReportImages {
                 return new ReportScreenshot{Jpeg=jpeg,Width=tw,Height=th,Sha256=Sha(jpeg),Source="capture"};
             }
         }
-        throw new ArgumentException("That screenshot is too detailed to send. Try a different one.");
+        throw new ArgumentException("That screenshot is too large to attach. Try a different one.");
     }
 
     static Bitmap Draw(Image image,RotateFlipType turn,int tw,int th) {
@@ -183,8 +183,7 @@ internal static class ReportImages {
         using(var h=SHA256.Create())return BitConverter.ToString(h.ComputeHash(b)).Replace("-","").ToLowerInvariant();
     }
 
-    // The same structural rules as the relay's image.js, so a screenshot
-    // that would be refused is caught before the player consents.
+    // Validate each local JPEG before adding it to the report.
     internal static Size Check(byte[] b) {
         Func<int,int> u16=i=>(b[i]<<8)|b[i+1];
         if(b.Length<128 || b[0]!=0xff || b[1]!=0xd8 || b[b.Length-2]!=0xff || b[b.Length-1]!=0xd9)throw new InvalidDataException("image-format");

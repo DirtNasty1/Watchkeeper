@@ -3,28 +3,21 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {prepare}=require('./feedback-model.js');
-test('A bug and a suggestion open the exact public review form, with no extra fields',()=>{
+test('Bug and suggestion drafts produce only plain text for the clipboard',()=>{
  for(const [kind,label] of [['bug','Bug'],['suggestion','Suggestion']]){
   const title="Water & ice? #2 'waves' 🚢",details='line 1\r\n&labels=wrong#link\n<script>abc</script> 100%';
   const draft=prepare(kind,title,details,'0.1.0-beta.2');
-  const url=new URL(draft.url);
-  assert.equal(url.origin+url.pathname,'https://github.com/DirtNasty1/Watchkeeper/issues/new');
-  assert.equal(url.hash,'');
-  assert.deepEqual([...url.searchParams.keys()],['title','body']);
-  assert.equal(url.searchParams.get('title'),'['+label+'] '+title);
-  assert.equal(url.searchParams.get('body'),details.replace('\r\n','\n')+'\n\nWatchkeeper v0.1.0-beta.2');
-  assert.equal(draft.text,url.searchParams.get('title')+'\n\n'+url.searchParams.get('body'));
-  assert.match(draft.url,/title=%5B(?:Bug|Suggestion)%5D%20/);
+  assert.deepEqual(draft,{text:'['+label+'] '+title+'\n\n'+details.replace('\r\n','\n')+'\n\nWatchkeeper v0.1.0-beta.2'});
  }
 });
-test('Oversized links preserve the full clipboard draft and reject invalid metadata',()=>{
+test('Long drafts preserve the full clipboard text and reject invalid metadata',()=>{
  const draft=prepare('bug','test','⚓'.repeat(3000),'file:///private');
- assert.equal(draft.url,null);
+ assert.equal(draft.url,undefined);
  assert.ok(draft.text.includes('⚓'.repeat(3000)));
  assert.doesNotMatch(draft.text,/private/);
  assert.match(draft.text,/version unavailable/);
 });
-test('Incomplete or malformed drafts cannot create links',()=>{
+test('Incomplete or malformed drafts are rejected',()=>{
  for(const args of [['bug',' ','test'],['bug','x','\n'],['new','x','y'],['bug','x\nfoo','y'],
    ['bug','x','\u0000t'],['bug','x'.repeat(101),'y'],['suggestion','x','y'.repeat(3001)]])
   assert.throws(()=>prepare(...args));
@@ -51,6 +44,7 @@ function feedbackDialog({send=true,oversize=null}={}){
  const els={dialog:Object.assign(new El('dialog'),{open:true,scrollTop:0})};
  const $=sel=>els[sel.replace(/^#/,'')];
  const modal=(title,html)=>{
+  host.html=html;
   for(const m of html.matchAll(/<(\w+)([^>]*?)\sid="([^"]+)"([^>]*)>/g))els[m[3]]=new El(m[1],m[2]+' '+m[4]);
   els.reportLevel.value='standard';
  };
@@ -59,14 +53,14 @@ function feedbackDialog({send=true,oversize=null}={}){
  const VirtualSignal={timeout(ms){const c=new AbortController();timers.push({at:now+ms,c});return c.signal}};
  const advance=ms=>{now+=ms;for(const t of timers)if(!t.c.signal.aborted&&t.at<=now)
   t.c.abort(new DOMException('signal timed out','TimeoutError'))};
- const host={previews:0,sends:[],requests:[],shots:[],dialog:null,oversize};
+ const host={previews:0,copies:[],requests:[],shots:[],dialog:null,oversize};
  const shot=n=>({sha256:String(n).padStart(64,'0'),width:800,height:600,bytes:1000,name:'Shot '+n});
  const shotsJson=()=>({shots:host.shots.slice(),max:3});
  let nextShot=1;
  async function answer(path,init){
   const body=init&&init.body?JSON.parse(init.body):{};
   switch(path){
-   case '/api/update-info':return {version:'0.1.0-beta.10',repository:'DirtNasty1/Watchkeeper'};
+   case '/api/update-info':return {version:'0.1.0-beta.11'};
    case '/api/report/info':return {levels:['basic','standard','extended'],screenshots:true,send};
    case '/api/report/shots':return shotsJson();
    case '/api/report/preview':{
@@ -85,9 +79,6 @@ function feedbackDialog({send=true,oversize=null}={}){
     if(host.dialog)await host.dialog;
     return body.id===host.last?{status:'saved',id:body.id,file:'Watchkeeper-Report-'+body.id+'.zip',folder:'%USERPROFILE%\\Downloads'}:
      {error:'Preview the report again before saving it.'};
-   case '/api/report/send':host.sends.push(body);
-    if(host.partialOnce){host.partialOnce=false;return {sent:false,arrived:true,partial:true,message:'Screenshot pending.'}}
-    return body.id===host.last&&body.consent===true?{sent:true,message:'Sent.'}:{error:'Preview the report again before sending it.'};
   }
   throw Error('unexpected '+path);
  }
@@ -97,7 +88,7 @@ function feedbackDialog({send=true,oversize=null}={}){
   if(signal){if(signal.aborted)return reject(signal.reason);signal.addEventListener('abort',()=>reject(signal.reason))}
   answer(path,init).then(data=>resolve({ok:true,json:async()=>data}),reject);
  });
- const context={fetch,AbortSignal:VirtualSignal,requestAnimationFrame:f=>setTimeout(f,0),setTimeout,DOMException,
+ const context={fetch,navigator:{clipboard:{writeText:async text=>host.copies.push(text)}},AbortSignal:VirtualSignal,requestAnimationFrame:f=>setTimeout(f,0),setTimeout,DOMException,
   document:{createElement:tag=>new El(tag)},encodeURIComponent,console,
   WatchkeeperFeedback:require('./feedback-model.js'),WatchkeeperReport:require('./report-model.js'),WatchkeeperRelease:require('./release.js')};
  const make=vm.runInNewContext(fs.readFileSync(__dirname+'/feedback.js','utf8')+'\nmakeFeedback',context);
@@ -105,58 +96,59 @@ function feedbackDialog({send=true,oversize=null}={}){
  const ui={$,host,advance,els,
   async open(){await open();els.feedbackTitle.value='Map stops';els.feedbackDetails.value='It froze.';els.feedbackTitle.oninput()},
   click:async name=>{await els[name].onclick()},
-  tick(on=true){els.reportConsent.checked=on;els.reportConsent.onchange()},
   status:()=>els.feedbackStatus.textContent,
   summary:()=>els.reportSummary.textContent,
-  // What the player sees as the current report, and whether it can be sent.
   shown:()=>!els.reportView.hidden,
-  sendable:()=>els.reportConsent.checked&&!els.reportSend.disabled
+  saved:()=>host.requests.filter(r=>r.path==='/api/report/export').map(r=>JSON.parse(r.init.body))
  };
  return ui;
 }
 const settle=()=>new Promise(r=>setTimeout(r,5));
-function freshConsent(ui,id,label){
+function shownReport(ui,id,label){
  assert.ok(ui.shown(),label+': preview shown');
  assert.match(ui.summary(),new RegExp('Report '+id+' '),label+': shows '+id);
- assert.equal(ui.els.reportConsent.checked,false,label+': consent starts unticked for '+id);
- assert.equal(ui.els.reportSend.disabled,true,label+': Send is disabled for '+id);
+ assert.equal(ui.els.reportSave.disabled,false,label+': Save is available');
+ assert.equal(ui.els.reportPreviewShots.children.length,ui.host.shots.length,label+': exact screenshot count');
 }
 
-test('Every new report needs fresh consent: previewing again cannot reuse the earlier tick',async()=>{
- const ui=feedbackDialog();
- await ui.open();
- await ui.click('reportPreview');
- freshConsent(ui,'WK-TEST-1','first preview');
- ui.tick();
- assert.ok(ui.sendable(),'ticking enables Send');
- await ui.click('reportPreview');
- freshConsent(ui,'WK-TEST-2','preview again');
- // Clicking Send now must not send report 2 on the consent given for report 1.
- await ui.click('reportSend');
- assert.deepEqual(ui.host.sends,[],'nothing sent without fresh consent');
- ui.tick();
- await ui.click('reportSend');
- assert.deepEqual(ui.host.sends,[{id:'WK-TEST-2',consent:true}]);
+test('Even a legacy host advertising uploads only gets local requests and ZIP export',async()=>{
+ for(const send of [true,false]){
+  const ui=feedbackDialog({send});
+  await ui.open();
+  assert.doesNotMatch(ui.host.html,/reportSend|reportConsent|github|discord|<a\b|https?:/i);
+  await ui.click('feedbackCopy');
+  assert.deepEqual(ui.host.copies,['[Bug] Map stops\n\nIt froze.\n\nWatchkeeper v0.1.0-beta.11']);
+  await ui.click('reportPreview');
+  shownReport(ui,'WK-TEST-1','first preview');
+  await ui.click('reportSave');
+  assert.deepEqual(ui.saved(),[{id:'WK-TEST-1'}]);
+  assert.deepEqual(ui.host.requests.map(r=>r.path),[
+   '/api/update-info','/api/report/info','/api/report/shots','/api/report/preview','/api/report/export'
+  ]);
+ }
 });
 
-test('The earlier consent is gone while a new preview is still being collected',async()=>{
+test('A new preview invalidates the old one immediately and only exports the current ID',async()=>{
  const ui=feedbackDialog();
  await ui.open();
  await ui.click('reportPreview');
- ui.tick();
  const pending=ui.els.reportPreview.onclick();
- assert.equal(ui.sendable(),false,'Send unavailable while report 2 is collected');
+ assert.equal(ui.shown(),false);
+ await ui.click('reportSave');
+ assert.deepEqual(ui.saved(),[]);
  await pending;
- freshConsent(ui,'WK-TEST-2','after collecting');
+ shownReport(ui,'WK-TEST-2','after collecting');
+ await ui.click('reportSave');
+ assert.deepEqual(ui.saved(),[{id:'WK-TEST-2'}]);
 });
 
-test('Screenshot, level, text and Close changes all build a report that needs fresh consent',async()=>{
+test('Screenshot, level, text and Close changes all invalidate the earlier preview',async()=>{
  const steps=[
   ['capture',async ui=>{await ui.click('reportCapture')}],
   ['attach',async ui=>{await ui.click('reportAttach')}],
-  ['remove from list',async ui=>{await ui.click('reportCapture');await ui.click('reportPreview');ui.tick();
+  ['remove from list',async ui=>{await ui.click('reportCapture');await ui.click('reportPreview');
    await ui.els.reportShots.children[0].children[2].onclick();await settle()}],
-  ['remove from preview',async ui=>{await ui.click('reportCapture');await ui.click('reportPreview');ui.tick();
+  ['remove from preview',async ui=>{await ui.click('reportCapture');await ui.click('reportPreview');
    await ui.els.reportPreviewShots.children[0].children[2].onclick();await settle()}],
   ['level',async ui=>{ui.els.reportLevel.value='extended';ui.els.reportLevel.onchange()}],
   ['text',async ui=>{ui.els.feedbackDetails.value='It froze twice.';ui.els.feedbackDetails.oninput()}],
@@ -166,41 +158,29 @@ test('Screenshot, level, text and Close changes all build a report that needs fr
   const ui=feedbackDialog();
   await ui.open();
   await ui.click('reportPreview');
-  ui.tick();
+
   await change(ui);
-  assert.equal(ui.sendable(),false,label+': earlier consent cannot send');
-  if(!ui.shown())await ui.click('reportPreview');
+  if(!ui.shown()){
+   await ui.click('reportSave');
+   assert.deepEqual(ui.saved(),[]);
+   await ui.click('reportPreview');
+  }
+  assert.ok(ui.host.previews>=2,label);
   const id='WK-TEST-'+ui.host.previews;
-  freshConsent(ui,id,label);
-  assert.match(ui.els.reportConsentText.textContent,ui.host.shots.length?/screenshot/:/every file listed above to/,label+': consent text names what is sent');
-  await ui.click('reportSend');
-  assert.deepEqual(ui.host.sends,[],label+': nothing sent');
+  shownReport(ui,id,label);
+  await ui.click('reportSave');
+  assert.deepEqual(ui.saved(),[{id}],label);
  }
 });
 
-test('After a send attempt, a new preview asks for consent again',async()=>{
- const ui=feedbackDialog();
+test('Legacy upload size limits do not block a local ZIP',async()=>{
+ const ui=feedbackDialog({oversize:'Upload too large.'});
  await ui.open();
  await ui.click('reportPreview');
- ui.tick();
- await ui.click('reportSend');
- assert.equal(ui.els.reportSend.textContent,'Sent');
  await ui.click('reportPreview');
- freshConsent(ui,'WK-TEST-2','after sending');
- assert.equal(ui.els.reportSend.textContent,'Send report');
- assert.equal(ui.els.reportConsent.disabled,false);
-});
-
-test('An oversized report keeps consent and Send unavailable, also on a repeat preview',async()=>{
- const ui=feedbackDialog({oversize:'This report is too large to send. Save the ZIP instead.'});
- await ui.open();
- for(const id of ['WK-TEST-1','WK-TEST-2']){
-  await ui.click('reportPreview');
-  assert.match(ui.summary(),new RegExp(id));
-  assert.equal(ui.els.reportConsent.disabled,true);
-  assert.equal(ui.els.reportSend.disabled,true);
-  assert.equal(ui.els.reportConsent.checked,false);
- }
+ assert.doesNotMatch(ui.status(),/upload/i);
+ await ui.click('reportSave');
+ assert.deepEqual(ui.saved(),[{id:'WK-TEST-2'}]);
 });
 
 test('Save ZIP and Attach screenshot wait for the file dialog however long it stays open',async()=>{
@@ -219,18 +199,17 @@ test('Save ZIP and Attach screenshot wait for the file dialog however long it st
  }
 });
 
-test('Sending is not cut short at two minutes; preparing a report still is',async()=>{
+test('Preparing a report still has a timeout',async()=>{
  const ui=feedbackDialog();
  await ui.open();
  await ui.click('reportPreview');
- ui.tick();
- const limits=path=>ui.host.requests.filter(r=>r.path===path).map(r=>r.init.signal?'limited':'open');
- await ui.click('reportSend');
- assert.deepEqual(limits('/api/report/send'),['open'],'the host bounds each upload itself');
- assert.deepEqual(limits('/api/report/preview'),['limited']);
+ const {signal}=ui.host.requests.find(r=>r.path==='/api/report/preview').init;
+ assert.equal(signal.aborted,false);
+ ui.advance(120000);
+ assert.equal(signal.aborted,true);
 });
 
-test('Consent, Send and Save stop the moment a screenshot change begins, before the host replies',async()=>{
+test('Save stops the moment a screenshot change begins, before the host replies',async()=>{
  const changes=[
   ['remove from list',ui=>ui.els.reportShots.children[0].children[2].onclick()],
   ['remove from preview',ui=>ui.els.reportPreviewShots.children[0].children[2].onclick()],
@@ -242,96 +221,40 @@ test('Consent, Send and Save stop the moment a screenshot change begins, before 
   await ui.open();
   await ui.click('reportCapture');
   await ui.click('reportPreview');
-  ui.tick();
-  assert.ok(ui.sendable(),label+': ready to send before the change');
+
+  shownReport(ui,'WK-TEST-1',label);
   let release;ui.host.hold=ui.host.dialog=new Promise(r=>release=r);
   const pending=begin(ui);
   await settle();
-  assert.equal(ui.els.reportConsent.checked,false,label+': consent withdrawn at once');
-  assert.equal(ui.els.reportSend.disabled,true,label+': Send disabled at once');
   assert.equal(ui.els.reportSave.disabled,true,label+': Save disabled at once');
-  assert.equal(ui.els.reportConsent.disabled,true,label+': the consent box is locked while it is pending');
-  ui.tick();
-  assert.equal(ui.els.reportSend.disabled,true,label+': ticking again cannot enable Send while it is pending');
-  await ui.click('reportSend');
   await ui.click('reportSave');
-  assert.deepEqual(ui.host.sends,[],label+': the old report is never sent');
-  assert.equal(ui.host.requests.filter(r=>r.path==='/api/report/export').length,0,label+': nor saved');
+  assert.deepEqual(ui.saved(),[],label+': the old report is never saved');
   release();await pending;await settle();
-  assert.equal(ui.host.sends.length,0);
-  if(ui.shown())freshConsent(ui,'WK-TEST-'+ui.host.previews,label+' (after)');
-  else assert.equal(ui.sendable(),false,label+': no report to send until previewed again');
+  if(ui.shown())shownReport(ui,'WK-TEST-'+ui.host.previews,label+' (after)');
   assert.equal(ui.els.reportSave.disabled,false,label+': Save available again');
  }
 });
 
-test('A tick made while Attach is open is discarded when it is cancelled',async()=>{
+test('Cancelled Attach retains the same preview and restores saving',async()=>{
  const ui=feedbackDialog();
  await ui.open();
  await ui.click('reportPreview');
  ui.host.cancel=true;
- let close;ui.host.dialog=new Promise(r=>close=r);
- const pending=ui.els.reportAttach.onclick();
- await settle();
- ui.tick();
- close();await pending;await settle();
- assert.ok(ui.shown());
- assert.equal(ui.els.reportConsent.checked,false,'unticked again');
- assert.equal(ui.els.reportConsent.disabled,false,'and can be ticked');
- assert.equal(ui.els.reportSend.disabled,true);
-});
-
-test('An oversized report keeps the consent box locked after a cancelled Attach',async()=>{
- const ui=feedbackDialog({oversize:'Too large to send.'});
- await ui.open();
- await ui.click('reportPreview');
- ui.host.cancel=true;
  await ui.click('reportAttach');
- assert.equal(ui.els.reportConsent.disabled,true);
- assert.equal(ui.els.reportSend.disabled,true);
+ shownReport(ui,'WK-TEST-1','after cancellation');
+ await ui.click('reportSave');
+ assert.deepEqual(ui.saved(),[{id:'WK-TEST-1'}]);
 });
 
-test('A cancelled Attach keeps the preview, but the player must tick consent again',async()=>{
+test('Clearing a draft preserves the selected diagnostic level and Undo restores text',async()=>{
  const ui=feedbackDialog();
  await ui.open();
- await ui.click('reportPreview');
- ui.tick();
- ui.host.cancel=true;
- await ui.click('reportAttach');
- assert.ok(ui.shown(),'the same preview is still shown');
- assert.match(ui.summary(),/WK-TEST-1 /);
- assert.equal(ui.sendable(),false,'consent was withdrawn when Attach began');
- ui.tick();
- await ui.click('reportSend');
- assert.deepEqual(ui.host.sends,[{id:'WK-TEST-1',consent:true}],'sent only after ticking again');
-});
-
-
-test('After partial delivery, cancelling Attach permits fresh consent for the same report ID', async()=>{
- const ui=feedbackDialog();
- await ui.open();
- await ui.click('reportAttach');
- await ui.click('reportPreview');
- ui.tick();
- ui.host.partialOnce=true;
- await ui.click('reportSend');
- assert.equal(ui.els.reportSend.textContent,'Try again (screenshots)');
- assert.equal(ui.els.reportSend.disabled,false);
- ui.host.cancel=true;
- await ui.click('reportAttach');
- assert.equal(ui.shown(),true);
- assert.equal(ui.els.reportConsent.checked,false);
- assert.equal(ui.els.reportSend.disabled,true);
- await ui.click('reportSend');
- assert.equal(ui.host.sends.length,1);
- assert.equal(ui.els.reportConsent.disabled,false,'fresh consent is possible after cancellation');
- ui.tick();
- assert.equal(ui.els.reportSend.disabled,false,'try again enabled');
- await ui.click('reportSend');
- assert.deepEqual(ui.host.sends.map(x=>x.id),['WK-TEST-1','WK-TEST-1']);
- assert.equal(ui.host.previews,1);
- assert.equal(ui.els.reportSend.textContent,'Sent');
- await ui.click('reportAttach');
- assert.equal(ui.els.reportConsent.disabled,true);
- assert.equal(ui.els.reportSend.disabled,true);
+ ui.els.reportLevel.value='extended';ui.els.reportLevel.onchange();
+ await ui.click('feedbackClear');
+ assert.equal(ui.els.reportLevel.value,'extended');
+ assert.equal(ui.els.feedbackCopy.disabled,true);
+ await ui.click('feedbackClear');
+ assert.equal(ui.els.feedbackTitle.value,'Map stops');
+ assert.equal(ui.els.feedbackDetails.value,'It froze.');
+ assert.equal(ui.els.reportLevel.value,'extended');
 });

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#if SETUP_TEST
 using System;
 using System.IO;
 using System.Reflection;
@@ -78,3 +79,4 @@ internal static class TrackingUpdate {
           catch(UnauthorizedAccessException) {return Result.Failed;}
     }
 }
+#endif
