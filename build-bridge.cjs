@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const read=file=>fs.readFileSync(path.join(__dirname,file),'utf8').replace(/\r\n/g,'\n');
-const src=read('bridge.lua').replace('-- @collectors',()=>['boat.lua','quests.lua','inventory.lua'].map(read).join('\n\n'));
+const src=read('bridge.lua').replace('-- @collectors',()=>['boat.lua','quests.lua','inventory.lua','reserves.lua'].map(read).join('\n\n'));
 assert(src.includes('local function collectBoat')&&src.includes('local function collectRunner')&&src.includes('collectQuests = function'));
 assert(src.includes('collectInventory = function')&&src.includes('local function tick()')&&!src.includes('-- @collectors'));
 const scripts=path.join(__dirname,'optional/Watchkeeper/Scripts');

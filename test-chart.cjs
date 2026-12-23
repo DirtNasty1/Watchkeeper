@@ -48,6 +48,19 @@ assert.ok(labels.some(([s])=>s==='BOAT'));
 assert.ok(labels.some(([s,x,y])=>s==='N'&&x<750));
 assert.ok(strokes.some(([d])=>d==='M-5 0L-1 4 5-4'));
 assert.equal(click(400,300).cat,'Boat');assert.equal(click(400,200).name,'A');
+// Same label, separate hit targets, course highlights and cleared flags.
+const eastPin={x:11,y:15,cat:'Pin',name:'Ram Sharks',color:'#fb9ecb',id:'pin:1'};
+const westPin={...eastPin,x:9,id:'pin:2'};
+const school={...model,ports:[eastPin,westPin],target:westPin,options:{...model.options,cleared:true},
+  marks:{[eastPin.id]:{cleared:true}}};
+chart.set(school);settle();
+assert.equal(strokes.filter(([path])=>path?.startsWith('M0-31V-21')).length,1,'Only the destination gets a reticle');
+assert.equal(click(400,200)?.id,eastPin.id);
+assert.equal(click(400,400)?.id,westPin.id);
+chart.set({...school,options:{...model.options,cleared:false}});settle();
+assert.equal(click(400,200),null);
+assert.equal(click(400,400)?.id,westPin.id);
+chart.set(model);settle();
 colocated(world(400,200),site);
 colocated(world(500,300),{x:10,y:16});
 canvas.onpointerdown(event(400,200));canvas.onpointermove(event(450,205));canvas.onpointerup(event(450,205));

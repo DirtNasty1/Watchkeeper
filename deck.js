@@ -115,7 +115,7 @@
   // A null ID requests the whole deck, with no destination or guidance line.
   const box=id===null?null:boxes.find(b=>idKey(b.id)===key);
   if(id!==null&&box?.aboard!==true)return {box,points:[]};
-  const previous=new Map((saved?.inventory?.boxes||[]).map(b=>[idKey(b.id),b]));
+  const previous=new Map((inventory?.boxMatch===false?[]:saved?.inventory?.boxes||[]).map(b=>[idKey(b.id),b]));
   // The inventory clock is coarser than the vessel feed. Never pair a later
   // pose with the same scan or subtract the boat's travel from a fixed box.
   const paired=live?.session&&live.session===manifest?.session?inventoryFrame(manifest,pose):null;
@@ -140,6 +140,17 @@
   const x=p.starboard,y=p.forward;
   return {side:Math.abs(x)<.25?'Centerline':x<0?'Port · left':'Starboard · right',
    length:Math.abs(y)<.25?'Midship':y>0?'Toward bow':'Toward stern'};
+ }
+ // Use the same paired pose as the locator. Height alone cannot identify a deck.
+ function labelPositions(inventory,saved,live,manifest,pose){
+  if(!inventory?.boxes?.length)return inventory;
+  const labels=new Map();
+  for(const p of model(null,inventory,saved,live,manifest,pose).points){
+   const d=direction(p);
+   labels.set(p.box,d.side.split(' · ')[0]+' · '+d.length);
+  }
+  if(!labels.size)return inventory;
+  return {...inventory,boxes:inventory.boxes.map(b=>labels.has(b)?{...b,location:labels.get(b)}:b)};
  }
  function marker(x,y,selected){
   return selected?`<g transform="translate(${n(x)} ${n(y)})"><circle r="15" fill="#ffbc6826" stroke="#ffbc68" stroke-width="1.6"/><rect x="-6" y="-6" width="12" height="12" rx="2" fill="#ffbd70" stroke="#26170b" stroke-width="2"/><path d="M0 -20v7 M0 13v7 M-20 0h7 M13 0h7" stroke="#ffcf99" stroke-width="1.6"/></g>`:
@@ -212,5 +223,5 @@
    <div class="deckNote">Schematic only. Heights are approximate.</div>
   </div></div>`;
  }
- root.Deck={model,render,local,direction,inventoryFrame,classify,boxKey:idKey};
+ root.Deck={labelPositions,model,render,local,direction,inventoryFrame,classify,boxKey:idKey};
 })(typeof window==='object'?window:globalThis);

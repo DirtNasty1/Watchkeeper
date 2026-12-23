@@ -6,6 +6,14 @@
   const alpha = new Intl.Collator('en-US', {numeric: true, sensitivity: 'base'});
   const clean = s => String(s ?? '').normalize('NFKD').replace(/\p{Mark}/gu, '')
     .toLowerCase().replace(/aluminium/g,'aluminum').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  // The desktop page loads item-icons before Cargo. Use the same registered
+  // labels in the offline Node catalog for recipe, memory and ammo searches.
+  if (typeof window==='undefined' && typeof require==='function') require('./item-icons.js');
+  const art = (typeof window==='undefined'?globalThis:window).ItemIcons;
+  function searchTerms(label){
+    const words=clean(label);
+    return words.includes(' ')?words+' '+words.replaceAll(' ',''):words;
+  }
   const ordered = (a,b) => alpha.compare(a.name,b.name);
   const countText = (n,label) => numbers.format(n)+' '+label+(n===1?'':label==='box'?'es':'s');
   const aboard = box => box.aboard===true?(box.estimatedAboard?'Ship (estimated)':'Ship'):box.aboard===false?'Off ship':'';
@@ -46,7 +54,8 @@
     for (const row of items || []) {
       if (!row?.id || !Number.isFinite(row.count) || row.count <= 0) continue;
       if (!byId.has(row.id)) byId.set(row.id, {
-        id:row.id, name:row.name || row.id, count:0, search:clean((row.name||'')+' '+row.id)
+        id:row.id, name:row.name || row.id, count:0,
+        search:[row.name,row.id,...(art?.aliases?.(row.id)||[])].map(searchTerms).join(' ')
       });
       byId.get(row.id).count += row.count;
     }
@@ -54,9 +63,9 @@
   }
   function catalog(inventory){
     const boxes = (inventory?.boxes||[]).map((box,i) => {
-      const items = group(box.items), name = box.name || 'Box '+(i+1);
+      const items = group(box.items), name = box.name || 'Container';
       return {box,id:box.id ?? i, name, items, live:box.live===true,
-        search:clean(name)+' '+items.map(t=>t.search).join(' ')};
+        search:searchTerms(name+' '+(box.location||''))+' '+items.map(t=>t.search).join(' ')};
     });
     const ship = boxes.filter(row=>row.box.aboard===true);
     const carried = Array.isArray(inventory?.backpack) ? group(inventory.backpack) : null;
@@ -68,11 +77,14 @@
       item.count += row.count;
       item.sources.push({container,count:row.count,live:(container||pack).live===true});
     }
-    for (const item of carried||[]) include(item,null);
+    // When only the backpack has been seen, it may belong to a different
+    // world. Keep it searchable in Backpack without adding it to saved stock.
+    const separate=inventory?.boxMatch===null;
+    if(!separate)for (const item of carried||[]) include(item,null);
     for (const box of boxes) for (const item of box.items) include(item,box);
     const items=[...byId.values()].sort(ordered);
     const locations={boxes:boxes.map(r=>r.box),ship:ship.map(r=>r.box),carried:pack?[pack]:[]};
-    locations.items=[...locations.carried,...locations.boxes];
+    locations.items=separate?locations.boxes:[...locations.carried,...locations.boxes];
     return {boxes,ship,items,carried,pack,locations};
   }
   function matches(rows,query){
@@ -188,6 +200,7 @@
     if(source)dom.stamp.append(sourceTag(source));
     if(stamp)dom.stamp.append(node('span','',stamp));
     if(!source)dom.stamp.append(node('span','',inventory?'No readings for this view':'Waiting for inventory'));
+    else if(mode==='items'&&inventory?.boxMatch===null)dom.stamp.append(node('span','','Live backpack counted separately'));
     else if(source==='Live')dom.stamp.append(node('span','','Updating from the game'));
     const stats=dom.count;
     stats.replaceChildren();
@@ -261,7 +274,7 @@
       if(boxMode){
         const loc=mode==='ship'?(r.box.estimatedAboard?'Est. aboard':''):aboard(r.box);
         const types=r.items.length?countText(r.items.length,'item type'):'Empty';
-        item.append(node('small','',[loc,types,r.live?'Live':'Saved'].filter(Boolean).join(' · ')));
+        item.append(node('small','',[loc,r.box.location,types,r.live?'Live':'Saved'].filter(Boolean).join(' · ')));
       }else if(mode==='items'&&r.sources.some(s=>s.live)&&r.sources.some(s=>!s.live)){
         item.append(node('small','cg-mixed','Live + saved'));
       }
@@ -310,7 +323,7 @@
     return b;
   }
   function inspectButton(row){
-    const b=node('button','cg-inspect',row.name);
+    const b=node('button','cg-inspect',[row.name,row.box.location].filter(Boolean).join(' · '));
     b.type='button';b.insertAdjacentHTML('beforeend',icon('chevron'));
     b.dataset.focusKey='inspect-'+row.id;
     b.title='View contents of '+row.name;
@@ -369,6 +382,7 @@
     const subhead=node('p','cg-sub'),where=aboard(row.box);
     subhead.append(sourceTag(row.live?'Live':'Saved'));
     if(where)subhead.append(node('span','',where));
+    if(row.box.location)subhead.append(node('span','',row.box.location));
     subhead.append(node('span','',coords(row.box)));
     heading(row.name,subhead,locateButton(row));
     const slots=capacity([row.box]),use=node('div','cg-usage');

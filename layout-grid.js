@@ -6,7 +6,7 @@
  // Minimum height, preferred width and height when adding a panel.
  const sizes={
   map:[13,14,24],gauges:[6,8,8],locator:[12,9,24],return:[4,8,4],route:[4,8,5],nearby:[5,8,6],
-  tanks:[6,8,9],voyage:[4,8,5],pack:[5,8,10],ship:[6,8,10],
+  tanks:[6,8,9],reserves:[16,8,17],voyage:[4,8,5],humans:[9,8,9],pack:[5,8,10],ship:[6,8,10],
   pinned:[5,8,8],quests:[6,8,12]
  };
  const known=id=>typeof id==='string'&&Object.hasOwn(sizes,id);

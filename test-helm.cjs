@@ -9,6 +9,29 @@ const vm = require('node:vm');
 const {parseSaveAsync} = require('./save.cjs');
 require('./helm.js');
 const H = globalThis.Helm;
+test('Live attachments replace saved extras only on verified readings',()=>{
+ const saved={main:{diesel:2000,battery:6000},diesel:[{kind:'container',amount:450}],battery:[],petrol:[]};
+ const raw={version:1,count:2,units:{BP_Module_Diesel_Container_C1:{amount:0,capacity:2000},
+  BP_Module_Battery_C2:{amount:3500,capacity:6000}}};
+ const decode=r=>H.liveReserves(r,saved,656598);
+ const reading=H.reserves(decode(raw),{dieselMain:false},656598);
+ assert.equal(reading.diesel.capacity,2000);
+ assert.equal(reading.diesel.total,0);
+ assert.equal(reading.battery.total,9500);
+ assert.equal(H.liveReserves(raw,saved,1),null);
+ for(const bad of [{...raw,count:3},{...raw,version:2},{...raw,units:[]},
+  {...raw,count:1,units:{BP_Module_Diesel_Container_C3:{amount:2,capacity:500}}},
+  {...raw,count:1,units:{BP_Module_Battery_C3:{amount:-1,capacity:6000}}}])assert.equal(decode(bad),null);
+ saved.petrol.push({kind:'barrel',amount:0});
+ const mixed={...raw,count:4,units:{...raw.units,BP_Module_Petrol_Barrel_C4:{amount:0,capacity:500},
+  BP_Module_Petrol_Container_C5:{amount:1530.719,capacity:2000}}};
+ assert.equal(H.reserves(decode(mixed),{},656598).petrol.capacity,2500);
+ assert.equal(H.reserves(decode(mixed),{petrol:'container'},656598).petrol.capacity,2000);
+ mixed.units.BP_Module_Petrol_Barrel_C4.amount=501;
+ assert.equal(decode(mixed),null);
+ saved.diesel.push({kind:'barrel',amount:0});
+ assert.equal(decode(raw),null);
+});
 const point = (x, y, yaw) => ({x,y,yaw});
 const close = (actual, expected) => assert(Math.abs(actual-expected) < 1e-7,
   'Expected ' + expected + ', got ' + actual);
@@ -226,6 +249,96 @@ test('Each tank independently prefers valid live values, including zero and expa
   assert.equal(H.tanks(null,null).diesel.val,null);
 });
 
+test('Reserve fills use rated capacity of complete selected storage on supported builds',()=>{
+  const build=656598, sample={main:{diesel:1000,battery:3000},
+    diesel:[{kind:'container',amount:500},{kind:'barrel',amount:500}],
+    petrol:[{kind:'portable',amount:100}],battery:[{kind:'battery',amount:1500},{kind:'large',amount:30000}]};
+  const all=H.reserves(sample,{},build);
+  assert.equal(all.diesel.fill,2000/4500);
+  assert.equal(all.petrol.fill,.5);
+  assert.equal(all.battery.fill,34500/42000);
+  assert.equal(H.reserves(sample,{dieselMain:false,diesel:'container'},build).diesel.fill,.25);
+  for(const key of ['diesel','petrol','battery']){
+    const fuel=key!=='battery';
+    for(const [kind,cap] of Object.entries(fuel?{portable:200,barrel:500,container:2000}:{portable:500,battery:6000,large:30000})){
+      for(const amount of [0,cap/2,cap,cap+1,null,NaN,-1]){
+        const r=H.reserves({[key]:[{kind,amount}]},{[key+'Main']:false},build)[key];
+        assert.equal(r.fill,amount!=null&&amount>=0&&amount<=cap?amount/cap:null);
+      }
+    }
+  }
+  for(const b of [undefined,612251,999999])assert.equal(H.reserves(sample,{},b).battery.fill,null);
+  for(const row of [{kind:'large',amount:500},{kind:'barrel',amount:null},{kind:'portable',amount:201}]){
+    const r=H.reserves({...sample,diesel:[row]}, {},build).diesel;
+    assert.equal(r.fill,null);
+    assert.ok(r.total>=1000);
+  }
+  const uncertain={...sample,partial:{diesel:['portable']}};
+  assert.equal(H.reserves(uncertain,{},build).diesel.fill,null);
+  assert.equal(H.reserves(uncertain,{diesel:'barrel'},build).diesel.fill,2000/4500);
+  assert.equal(H.reserves({petrol:[]},{},build).petrol.fill,null);
+});
+
+test('Saved reserves use one main reading and each attached module once, independent of fill level',()=>{
+  const sample={main:{diesel:2000,battery:0},diesel:[
+    {kind:'container',amount:2000},{kind:'container',amount:2000}],
+    battery:[{kind:'portable',amount:500},{kind:'battery',amount:2500},{kind:'large',amount:1}]};
+  assert.equal(H.reserves(null,{}),null);
+  const all=H.reserves(sample);
+  assert.equal(all.diesel.total,6000);
+  assert.equal(all.diesel.extra,4000);
+  assert.equal(all.diesel.count,2);
+  assert.equal(all.battery.total,3001);
+  assert.equal(all.battery.partial,false);
+  const large=H.reserves(sample,{diesel:'large',battery:'battery'});
+  assert.equal(large.diesel.total,2000);
+  assert.equal(large.battery.total,2501);
+  assert.equal(large.battery.count,2);
+  assert.equal(H.reserves(sample,{dieselMain:false}).diesel.total,4000);
+  assert.equal(H.reserves(sample,{dieselMain:false,diesel:'large'}).diesel.total,null);
+  assert.equal(H.reserves(sample,{battery:'large'}).battery.total,1);
+  sample.diesel.push({kind:'barrel',amount:110},{kind:'portable',amount:200},{kind:'large',amount:0});
+  assert.equal(H.reserves(sample,{diesel:'barrel'}).diesel.total,6110);
+  assert.equal(H.reserves(sample,{diesel:'container'}).diesel.total,6000);
+  assert.equal(H.reserves(sample,{diesel:'large',dieselMain:false}).diesel.total,0);
+  assert.equal(H.reserves(sample,{diesel:'__proto__',dieselMain:'false'}).diesel.total,6310);
+});
+
+test('Missing values produce a subtotal only for the affected selection and never imply empty',()=>{
+  for(const amount of [null,NaN,Infinity,-1,1e9,'10',undefined]){
+    const sample={main:{diesel:amount,battery:0},diesel:[],battery:[
+      {kind:'portable',amount},{kind:'large',amount:3500}]};
+    const {diesel,battery}=H.reserves(sample);
+    assert.equal(diesel.total,null);
+    assert.equal(diesel.partial,true);
+    assert.equal(battery.total,3500);
+    assert.equal(battery.missing,1);
+    assert.equal(battery.partial,true);
+    assert.equal(H.reserves(sample,{battery:'large'}).battery.partial,false);
+    assert.equal(H.reserves({...sample,partial:{battery:['unknown']}},{battery:'large'}).battery.partial,true);
+  }
+  for(const diesel of [undefined,{},[null],[{kind:'bad',amount:2}],Array(1025)]){
+    const result=H.reserves({main:{diesel:0},diesel}).diesel;
+    assert.equal(result.partial,true);
+    assert.equal(result.total,0);
+  }
+});
+
+test('Petrol stays separate and an uncertain barrel only affects filters that count it',()=>{
+  const saved={main:{diesel:500,battery:200,petrol:900},diesel:[],battery:[],
+    petrol:[{kind:'portable',amount:10},{kind:'container',amount:1400}],partial:{diesel:['barrel']}};
+  const totals=H.reserves(saved);
+  assert.equal(totals.petrol.total,1410);
+  assert.equal(totals.petrol.includeMain,false);
+  assert.equal(totals.diesel.total,500);
+  assert.equal(totals.diesel.partial,true);
+  assert.equal(totals.battery.partial,false);
+  assert.equal(totals.petrol.partial,false);
+  const big=H.reserves(saved,{diesel:'container',petrol:'barrel'});
+  assert.equal(big.petrol.total,1400);
+  assert.equal(big.diesel.partial,false);
+});
+
 test('Quest IDs, duplicates, invalid counters, bounds and sorting are validated', () => {
   const q = {id:'DA_Quest_Log_1',status:'InProgress'};
   for (const value of [null,{},[],[null],[q,q],Array(2049).fill(q),
@@ -283,6 +396,14 @@ test('Discovered locations link to chart names and aliases without inventing mis
   assert.equal(rows[4].place,null);
   assert.deepEqual(H.discoveries(null,ports),[]);
   assert.equal(H.discoveries(['DA_Location_constructor'],ports)[0].place,null);
+  for (const name of ['Brighton','Winston','Dover','Lincoln','Hampton']) {
+    const id='DA_Location_'+name+'_Grave_Ruins';
+    const [grave]=H.discoveries([id],ports);
+    assert.equal(ports.filter(p=>p.name===name+' Grave').length,1);
+    assert.equal(grave.id,id);
+    assert.equal(grave.place,ports.find(p=>p.name===name+' Grave'));
+  }
+  assert.equal(H.discoveries(['DA_Location_York_Grave_Ruins'],ports)[0].place,null);
 });
 
 const home = process.env.USERPROFILE || '';
@@ -313,4 +434,10 @@ test('Local saves provide consistent storage distances and discovery links', asy
     assert.equal(fs.statSync(file).mtimeMs,before.mtimeMs);
   }
   t.diagnostic('Checked '+files.length+' real saves without writing or exposing player data.');
+});
+
+test('Identical box labels have independent stable chart keys',()=>{
+ const box={cat:'Storage',name:'Box · Container',boxId:'BP_Inventory_PlayerBox_C_1'};
+ assert.notEqual(H.placeKey(box),H.placeKey({...box,boxId:'BP_Inventory_PlayerBox_C2'}));
+ assert.equal(H.placeKey(box),H.placeKey({...box,name:'Moved',boxId:'BP_Inventory_PlayerBox_C1'}));
 });

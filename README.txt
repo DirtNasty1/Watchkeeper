@@ -67,6 +67,10 @@ Back up any existing saves. Close the game and Watchkeeper and run Setup.
 2. Setup reuses an existing compatible UE4SS loader. If missing, select Install UE4SS 4.0.0 with Watchkeeper. Setup includes the loader and installs it in the game folder only with your permission. Continue without UE4SS switches off both game features and keeps save tracking.
 3. Click Install or Apply changes. Start the game and load your world. Click the top-right status button in Watchkeeper. Connected under Live tracking confirms position. Check each reading for Live or Saved.
 
+In Game connection, choose a specific slot to see only its saved readings. Choose Latest manual or autosave to resume live tracking if enabled. When Watchkeeper cannot match the live inventory to the save, it keeps the sources separate. The game save time appears when available. File modified refers to the file on disk.
+
+With Latest, a box course can follow the same box into an autosave. When the target is unavailable, the course pauses. If the newest save fails to load, live navigation continues while storage and quests keep the last readable snapshot.
+
 If Game connection reports a loader error, check that UE4SS supports your game build. You can use Watchkeeper without mods while you troubleshoot.
 
 The bridge can send up to ten position and heading readings per second while moving. Resource, quest and inventory checks run about every two seconds when available. The bridge writes watchkeeper.json and watchkeeper-inventory.json under %LOCALAPPDATA%\Voyage\Saved. The viewer ignores stale readings and inventory from a different play session.
@@ -87,12 +91,34 @@ Open Chart and choose Overview if a location or quest is open. Auto switches the
   Aboard    Choose Boxes and use Locate to see a box on the ship. Select its name to inspect the contents.
   Explore   The chart shrinks to make room for your backpack, objectives, nearby locations and return route. Choose Show both to see the ship and player. Selecting a location or quest expands the chart. Overview returns to the dashboard.
 
+RESERVES
+On Chart, select Reserves in Vessel status to compare built-in amounts with the amounts aboard. Select a row for the breakdown by storage size. Select Vessel to return to the gauges. Both themes remember your last tab.
+
+For a separate panel, choose Edit layout > Panel library > Reserves > Save layout. In Classic, choose Panels. Both views use the last loaded save unless Live extras appears. Near a verified boat on build 656598 the updated bridge can read attached 2,000 L diesel and petrol tanks, 500 L petrol barrels and 6 kWh batteries. Boat saved means estimates include saved built-in readings. Other storage types, stale or unconfirmed scans and manual saves use saved readings. Live gauges and alerts work independently. Fill uses rated capacity for supported storage on build 656598. Stripes indicate unknown fill, including extra-large fuel tanks and incomplete readings.
+
+Open Filters to set the smallest storage size to count for each resource. A nearly empty large tank still counts as a large tank. Turn off the built-in tank or battery to see just the extras. These settings apply across views and themes.
+
+Only supported units attached to the boat count, including those on verified platforms and pallets. An amber warning marks a subtotal that excludes missing readings. Hover over the warning or select it to see which readings are missing. Those units may still contain fuel or charge. Maximum capacity and connections cannot be verified from the save.
+
+HUMANS
+Select Humans in the top navigation for Lazarus pods and human records from the last loaded save. Amber warnings flag unchilled seeds and missing power. Check rack power, pause state and pod power separately. Estimated seed minutes assume the saved value uses seconds and stay fixed at save time. Check launch requirements in the game.
+
+Growing pods can show a target profession, current scores and processing items. Progress uses the game's estimated duration. Remaining time appears only at normal recorded speed. Both readings stay fixed until the next save, even with live tracking on. Open the completed record for final results.
+
+Delivery records group people by saved delivery time. Open a record for scores, dates and any saved growth ingredients. Committees appears with matched seat assignments. Game counters can differ from the available records. Pod and human numbers follow save order. Times are local.
+
+For a compact view, choose Edit layout > Panel library > Humans > Save layout. In Classic, choose Panels. Choose View all to open the Humans tab.
+
+Choose Join Discord in Setup or the app to open the Watchkeeper invitation. You decide whether to join.
+
 CUSTOM LAYOUTS
 Open Chart and choose the view you want to change. Use Edit layout to move the map or another panel. Drag either bottom corner to resize it. Other panels move aside if needed. Scroll down if a panel goes below the window. Use Panels to add or hide information. Each view has its own layout on this device. In Auto, editing stays on the original view until you finish. Shared panels move and resize smoothly when changing views. Enable reduced motion in your system settings to skip animations.
 
 Save layout keeps your changes. Cancel keeps your earlier layout. Undo reverses one edit. Reset followed by Save layout restores this view to its original design. With a panel focused, use arrow keys to move and Shift + arrows to resize. Ctrl+Z undoes, Ctrl+S saves and Esc cancels. To resume automatic view switching after manually selecting a view, choose Auto.
 
 CHART CONTROLS
+Right-click to add a pin. You can give several pins the same name. Search for the full name or open Logbook and use the grid coordinates to tell them apart. Pressing Delete on a selected personal pin immediately removes it and its notes. The Delete pin button asks for confirmation. Your existing pins keep their notes, visited and cleared flags, and active course. Deleting a pin only clears the course if it leads to that pin.
+
 Drag to pan, scroll to zoom, F to follow your player, / to search, Esc to return. Search by name or enter X, Y. Right-click to drop a custom pin. The region selector switches between Open Sea and Frozen Sea. The map layers button controls markers, trail, names and the explored area. Two nearby markers may overlap at low zoom. Search or zoom in to select either. The cyan shading represents explored water. Contours are softened edges of those saved cells. Open the navigation menu on the map to choose Auto, Player, Boat or 8×8. Auto switches at the helm when driving status is available. Otherwise it estimates from movement. Heading follows the bow in boat mode when available. Course means direction of travel is being used. Enable Rotate chart with heading to keep your direction up. Travel history is stored locally for up to 12,000 sampled points. Use the same menu to stop recording or Logbook to review or clear it.
 
 With the Beta 5 live tracking mod or later, Auto uses a rotating truck icon and shows speed in km/h while you drive the Surface Runner (8×8). With an older live mod, select 8×8 for an estimate based on player movement. The marker follows your direction of travel, including when reversing. Choose Auto again when you get out.
@@ -111,6 +137,10 @@ Choose Locate on ship beside a box in All items, Ship or All boxes. The selected
 Live match means the latest readings agree with the saved attachment. Live estimate uses recent box and ship positions. Saved position uses the box's attachment to the ship. Saved estimate uses its world position with the boat in the same save. During travel the diagram may use saved positions even when counts update live. If you moved a box, stop the ship for a fresh reading or save again.
 
 Live indicates a current reading for that box or backpack. Saved uses the selected save when the mod cannot read a container, including distant or unloaded boxes. Live + saved totals may combine different times, especially after item transfers. Check the source breakdown. A saved box position can be out of date even with live contents. Capacity bars need a known slot or weight limit. Otherwise look for occupied slots or Capacity unknown.
+
+Storage shows custom names as entered and uses the container type for unnamed boxes. Matching names are allowed. Ship positions are approximate and use the same coordinates as the locator. The updated bridge checks for new boxes every four seconds and reads known boxes every two seconds.
+
+If the live feed sees only your backpack before any boxes match, All items shows saved stock. Check Backpack separately for live items. When live boxes disagree with the save, Storage uses live readings only. Turn off live tracking to review the saved boxes. Box IDs help match readings, but the live feed cannot confirm which world is loaded.
 
 QUESTS & LOGBOOK
 Pin a quest from its detail view to keep it on the chart. Check the Live or Saved label for the source of the objective counts. Discovered places without a confirmed chart match are listed in the logbook only. Some titles come from internal IDs. Guide steps, visit checks, loot status, pins and notes are personal reminders, stored across slots in this browser's local storage. Clearing that storage deletes reminders. Saved task counters use the game's own numbering. Quest guides are suggested routes, and can contain spoilers. Seats of Care is an inferred match for the HabitatCommittee ID. Recorded stats can include other slots.

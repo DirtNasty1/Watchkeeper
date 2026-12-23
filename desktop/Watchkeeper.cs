@@ -392,7 +392,9 @@ class Watchkeeper:Window
                 if(!a.IsUserInitiated || !ReleaseFeed.CanOpen(a.Uri))return;
                 try{
                     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(a.Uri){UseShellExecute=true});
-                }catch(Exception){ MessageBox.Show(ReleaseFeed.FeedbackPage(a.Uri)?
+                }catch(Exception){ MessageBox.Show(a.Uri==ReleaseFeed.DiscordInvite?
+                    "Could not open Discord. Open this invitation in your browser:\n"+ReleaseFeed.DiscordInvite:
+                    ReleaseFeed.FeedbackPage(a.Uri)?
                     "Could not open GitHub. Copy your draft and paste it in Discord or on the Watchkeeper Issues page.":
                     "Could not open your browser. Visit the GitHub repository shown in Updates.","Watchkeeper"); }
             };

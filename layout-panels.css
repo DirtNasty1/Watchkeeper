@@ -79,6 +79,11 @@
 #chart.layoutOn .layoutContent #tanks .tankhead{margin-bottom:12px}
 #chart.layoutOn .layoutContent #tanks .notice{margin-top:9px;padding:8px 10px}
 #chart.layoutOn .layoutContent #tanks .reading+.reading{margin-top:12px}
+@container panel (max-height:295px){
+ #chart.layoutOn #rail .layoutContent>#tanks:has(.wkStored){padding-block:6px}
+ #chart.layoutOn .layoutContent #tanks:has(.wkStored) .tankhead{margin-bottom:4px}
+ #chart.layoutOn .layoutContent #tanks:has(.wkStored) .reading+.reading{margin-top:4px}
+}
 @container panel (min-height:345px){
  #chart.layoutOn .layoutContent #tanks .hero{display:block;height:clamp(85px,26cqh,145px);object-fit:contain}
 }

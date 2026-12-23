@@ -76,6 +76,10 @@ local function inventoryTick(controller,pawn,world,barge,now)
     local inventory = collectInventory(controller,pawn,world,barge,now)
     if type(inventory) ~= "table" then return end
     inventory.at, inventory.session = now, tostring(session)
+    if collectReserves and barge and inventory.boat then
+        local ok, sample = pcall(collectReserves,barge,world,now,session)
+        if ok then inventory.reserves = sample end
+    end
     local bytes = encode(inventory,1,false)
     if #bytes >= 1048576 then error("Inventory snapshot too large") end
     local handle = io.open(inventoryPath, "wb")

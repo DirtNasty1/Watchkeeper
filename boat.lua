@@ -36,7 +36,7 @@ local boatWatch = {
     GetModuleGroupTotalResourceConsumption=true, GetResourcesDelta=true, GetTotalResourceConsumption=true
 }
 local boatFields = {
-    Driver=true, PossessedVehicle=true, FuelModuleComponent=true, MainPowerModuleComponent=true,
+    Driver=true, PossessedVehicle=true, FuelModuleComponent=true, MainPowerModuleComponent=true, ModuleComponent=true,
     Resources=true, MaxResources=true
 }
 local boatMeta = {}
@@ -133,7 +133,7 @@ end
 -- Enum ordinals may change. Resolve Diesel and Electricity by name, never by index.
 local boatTypes, boatNextEnum = {}, 0
 local function boatEnum(now)
-    if now < boatNextEnum or (boatTypes.Diesel and boatTypes.Electricity) then return end
+    if now < boatNextEnum or (boatTypes.Diesel and boatTypes.Electricity and boatTypes.Petrol) then return end
     boatNextEnum = now + 30
     local enum = StaticFindObject("/Script/Voyage.EModuleResourceType")
     if not boatValid(enum) then
@@ -142,7 +142,7 @@ local function boatEnum(now)
     end
     enum:ForEachName(function(key, value)
         local id = key:ToString():match("([^:]+)$")
-        if (id == "Diesel" or id == "Electricity") and type(value) == "number" then
+        if (id == "Diesel" or id == "Electricity" or id == "Petrol") and type(value) == "number" then
             boatTypes[id] = value
         end
     end)

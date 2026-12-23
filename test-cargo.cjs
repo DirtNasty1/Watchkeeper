@@ -24,6 +24,24 @@ assert.deepEqual(matches(result.boxes,'cafe'),[result.boxes[1]]);
 assert.deepEqual(matches(result.boxes,'plate forward'),[result.boxes[0]]);
 assert.deepEqual(matches(result.carried,'iron'),[]);
 assert.deepEqual(matches(result.boxes,'<locker>').map(x=>x.id),[1,3]);
+{
+  const food={id:'DA_Food_Genesis_Prime',name:'Food Genesis Prime',count:1};
+  const snack={id:'DA_Food_Nutri-Core',name:'Food Nutri-Core',count:2};
+  const book={id:'DA_Memory_Books_SunTzu',name:'Memory Books Sun Tzu',count:1};
+  const supply=catalog({backpack:[food,snack],boxes:[
+    {id:1,name:'Nutrients',items:[food,book]},
+    {id:2,name:'Other',items:[{id:'DA_Food_Unknown',name:'Food Unknown',count:5}]}
+  ]});
+  for(const query of ['Ultimate Genesis','ultimateGenesis','Prime Genesis','DA_Food_Genesis_Prime']){
+    assert.deepEqual(matches(supply.items,query).map(r=>[r.id,r.count]),[[food.id,2]]);
+    assert.deepEqual(matches(supply.carried,query).map(r=>r.id),[food.id]);
+    assert.deepEqual(matches(supply.boxes,query).map(r=>r.id),[1]);
+  }
+  for(const query of ['Nutri-Core','NutriCore','nutri core'])
+    assert.deepEqual(matches(supply.items,query).map(r=>r.id),[snack.id]);
+  assert.deepEqual(matches(supply.boxes,'Nutrients Art of War').map(r=>r.id),[1]);
+  assert.deepEqual(matches(supply.boxes,'primememory'),[]);
+}
 assert.equal(catalog(null).carried,null);
 assert.deepEqual(catalog({backpack:[]}).carried,[]);
 const here={x:2,y:2};
@@ -68,6 +86,11 @@ assert.deepEqual(capacity(result.locations.boxes),{text:'Capacity unknown'});
 assert.deepEqual(capacity([]),{text:'Capacity unknown'});
 assert.equal(origin(catalog({backpack:[],pack:{live:true}}).locations.carried),'Live');
 assert.equal(origin(catalog({backpack:null,pack:{live:true}}).locations.carried),'');
+const separate=catalog({...data,boxMatch:null,pack:{live:true}});
+assert.equal(separate.items.find(t=>t.id==='DA_Plate').count,12);
+assert.equal(separate.carried[0].count,2);
+assert.equal(origin(separate.locations.items),'Saved');
+assert.equal(origin(separate.locations.carried),'Live');
 console.log('Storage scopes, quantity totals, capacities, mixed sources, search, and distances passed.');
 
 // Exercise dashboard links and refresh behavior with no game, browser or external dependencies.
@@ -96,6 +119,8 @@ function checkStorageUI(){
   const window={ItemIcons:globalThis.ItemIcons},document={createElement:t=>new Elem(t),createDocumentFragment:()=>new Elem('fragment'),activeElement:null};
   const vm=require('node:vm'),source=require('node:fs').readFileSync(__dirname+'/cargo.js','utf8');
   vm.runInNewContext(source,{window,document});
+  const food=window.Cargo.catalog({backpack:[{id:'DA_Food_Genesis_Prime',count:1}]});
+  assert.equal(window.Cargo.matches(food.items,'Ultimate Genesis').length,1);
   const el=new Elem('div','storage'),position={x:0,y:0},plate=count=>({id:'plate',name:'Plate',count}),motor=count=>({id:'motor',name:'Motor',count});
   const inventory={boxes:[{id:'A',name:'Deck',live:true,items:[plate(6)],aboard:true,x:0,y:0,usedSlots:1,maxSlots:6},{id:'B',name:'Base',items:[plate(7)],aboard:false,x:7,y:5},{id:'C',name:'Hold',live:true,aboard:true,x:3,y:5,items:[motor(5)],usedSlots:1,maxSlots:6}],backpack:[plate(2)],pack:{live:true,usedSlots:1,weight:20,maxWeight:40}};
   let located=null,locatedItem;
@@ -175,6 +200,12 @@ function checkStorageUI(){
   render(refreshed,'items');query.value='plate';query.oninput();
   button('inspect-B').onclick();
   assert.match(detail.textContent,/Base/);assert.match(detail.textContent,/Metal sheet/);
+  const split={boxes:[inventory.boxes[1]],pack:{live:true},backpack:[plate(2)],boxMatch:null};
+  render(split,'items');query.value='';query.oninput();
+  assert.match(stamp.textContent,/Saved.*Live backpack counted separately/);
+  assert.match(detail.textContent,/x 7\b/);
+  render(split,'carried');
+  assert.match(stamp.textContent,/Live/);assert.match(detail.textContent,/x 2\b/);
   console.log('Ship and chart actions, per-box counts, missing positions, search retention and contents inspection passed.');
 }
 checkStorageUI();

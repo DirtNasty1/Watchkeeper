@@ -3,7 +3,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const grid=require('./layout-grid.js');
-const ids=['map','return','route','nearby','tanks','voyage','pack','ship','pinned','quests','gauges','locator'];
+const ids=['map','return','route','nearby','tanks','reserves','voyage','humans','pack','ship','pinned','quests','gauges','locator'];
 const find=(rows,id)=>rows.find(r=>r.id===id);
 const rect=(id,x,y,w=8,h=8)=>({id,x,y,w,h});
 function valid(rows,width){
@@ -47,6 +47,33 @@ test('Activity defaults fit a wide desktop, narrow window and stacked layout',()
  }
 });
 
+for(const id of ['humans','reserves'])test(id+' is optional and resizes without duplicating the panel or changing presets',()=>{
+ for(const mode of ['sailing','explore','aboard'])for(const layout of [grid.defaults,grid.helm]){
+  const preset=layout(mode,1440);
+  assert.ok(!find(preset,id));
+  const rows=grid.add(preset,id,1440);
+  assert.ok(find(rows,id));
+  assert.ok(!find(preset,id));
+  for(const width of [320,750,1024,1366,1920,2560]){
+   const resized=grid.normalize([...rows,rect(id,0,0)],width);
+   assert.equal(resized.filter(r=>r.id===id).length,1);
+   valid(resized,width);
+  }
+ }
+});
+test('Humans reserves room for the warning and save time at the shortest Helm row pitch',()=>{
+ // layout.js uses 14px rows in a short Helm window, with an 8px trailing gap.
+ const room=row=>assert.ok(row.h*14-8>=118,'Short Humans panel clips saved readings');
+ for(const width of [320,700,800,1024,1440,1920]){
+  const saved=[rect('humans',0,0,8,6),rect('pack',0,6,8,10)];
+  const restored=grid.normalize(saved,width);
+  room(find(restored,'humans'));
+  valid(restored,width);
+  const added=grid.add([],'humans',width);
+  room(find(added,'humans'));
+  room(find(grid.change(added,'humans',{h:1},width),'humans'));
+ }
+});
 test('Invalid IDs and duplicates cannot inject panels or create unbounded coordinates',()=>{
  for(const value of [undefined,'bad',{},null,[]])assert.deepEqual(grid.normalize(value,1000),[]);
  const raw=[null,{},7,{id:'junk'},{id:'__proto__'},{id:'toString'},

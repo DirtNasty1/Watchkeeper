@@ -1,6 +1,12 @@
 ## Patch notes
 
-- Send feature suggestions without logs, files or screenshots.
+- Track growth, pod warnings, deliveries and committee seats in the Humans tab or dashboard panel.
+- Check fuel and charge in Vessel status or a separate Reserves panel. Live tracking updates supported tanks and batteries aboard.
+- Reuse pin names and pick by grid. Find new boxes faster and see corrected storage totals and quest titles.
+
+## Community
+
+Join the Watchkeeper Discord from the app or Setup.
 
 ## Report privacy
 
@@ -13,7 +19,7 @@
 
 ## Before uninstalling after an update from Beta 9 or earlier
 
-If you first updated to Beta 10 or later with **Check for updates** from Beta 9 or earlier, Windows still has the older uninstaller, which doesn't know about the problem reporter. Before uninstalling, run **`Watchkeeper-Setup-0.1.0-beta.11.1.exe`** once, keep your options and click **Install** or **Apply changes**. Uninstalling then removes the reporter and its Start menu shortcut. If you installed Beta 10 or later with Setup, nothing extra is needed.
+If you first updated to Beta 10 or later with **Check for updates** from Beta 9 or earlier, Windows still has the older uninstaller, which doesn't know about the problem reporter. Before uninstalling, run **`Watchkeeper-Setup-0.1.0-beta.12.exe`** once, keep your options and click **Install** or **Apply changes**. Uninstalling then removes the reporter and its Start menu shortcut. If you installed Beta 10 or later with Setup, nothing extra is needed.
 
 Already left behind? Open **Watchkeeper problem report** to remove its shortcut, then delete `%LOCALAPPDATA%\Programs\Watchkeeper`.
 
@@ -23,7 +29,7 @@ If Watchkeeper closes as soon as it opens (Beta 7 and 8), rename `window.json` i
 
 1. Close The Last Caretaker. If Watchkeeper closes too, reopen it from the Start menu.
 2. Click **Check for updates** or **Update available** at the bottom of the window. Choose **Download & Install Update** and confirm.
-3. Keep the game closed until Watchkeeper restarts. Open **Check for updates** again and look for **0.1.0-beta.11.1** as the installed version.
+3. Keep the game closed until Watchkeeper restarts. Open **Check for updates** again and look for **0.1.0-beta.12** as the installed version.
 4. If you use live tracking, load a world and click the top-right status button. Look for **Connected** under **Live tracking**.
 
 Your layouts, pins and settings carry over. After the update, Watchkeeper places the problem reporter beside itself and adds its Start menu shortcut when it first starts. If the game reopened or a program locked the tracking script, close it and retry when prompted.
@@ -34,11 +40,11 @@ You can also report problems in the Watchkeeper Discord or on [GitHub Issues](ht
 
 ## Installing for the first time
 
-Download **`Watchkeeper-Setup-0.1.0-beta.11.1.exe`** under Assets. Close the game and run Setup. This beta is unsigned, so Windows may display an unknown publisher warning. Save tracking works with the default settings. For live readings, select **Live tracking** and allow Setup to install the bundled UE4SS 4.0.0 if needed. **Open Watchkeeper with the game** is optional.
+Download **`Watchkeeper-Setup-0.1.0-beta.12.exe`** under Assets. Close the game and run Setup. This beta is unsigned, so Windows may display an unknown publisher warning. Save tracking works with the default settings. For live readings, select **Live tracking** and allow Setup to install the bundled UE4SS 4.0.0 if needed. **Open Watchkeeper with the game** is optional.
 
 ## Other files
 
-- `Watchkeeper-Windows-0.1.0-beta.11.1.zip` is the package the in-app updater downloads.
-- `Watchkeeper-Source-0.1.0-beta.11.1.zip` contains the Watchkeeper source and build scripts.
+- `Watchkeeper-Windows-0.1.0-beta.12.zip` is the package the in-app updater downloads.
+- `Watchkeeper-Source-0.1.0-beta.12.zip` contains the Watchkeeper source and build scripts.
 - `ooz-wasm-2.0.0-source.zip` contains the matching decoder source and rebuild instructions.
 - `SHA256SUMS.txt` lists the checksums for Setup and the three archives.

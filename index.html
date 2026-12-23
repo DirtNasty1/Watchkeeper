@@ -4,7 +4,7 @@
 <body>
 <header>
  <div class="brand"><img src="mark.svg" width="43" height="43" alt=""><div>WATCHKEEPER<small>THE LAST CARETAKER</small></div></div>
- <nav><button data-tab="chart" class="on"><i data-i="chart"></i>Chart</button><button data-tab="quests"><i data-i="flag"></i>Quests <b id="count"></b></button><button data-tab="storage"><i data-i="box"></i>Storage</button><button data-tab="book"><i data-i="book"></i>Logbook</button></nav>
+ <nav><button data-tab="chart" class="on"><i data-i="chart"></i>Chart</button><button data-tab="quests"><i data-i="flag"></i>Quests <b id="count"></b></button><button data-tab="storage"><i data-i="box"></i>Storage</button><button data-tab="book"><i data-i="book"></i>Logbook</button><button data-tab="humans"><i data-i="human"></i>Humans</button></nav>
  <div class="headRight">
   <button id="singleMonitor" data-action="singleMonitor" title="Single monitor" aria-label="Single monitor" aria-haspopup="dialog" hidden><i data-i="monitor"></i><span id="monitorLabel">Single monitor</span></button>
   <button id="launchGame" class="primary" data-action="launchGame" title="Open The Last Caretaker in Steam" hidden><i data-i="play"></i><span id="launchLabel" aria-live="polite">Launch Game</span></button>
@@ -35,8 +35,16 @@
  <aside id="rail"></aside>
 </main>
 <section class="page" id="quests" hidden></section><section class="page" id="book" hidden></section>
-<section class="page" id="storage" hidden></section>
-<footer><div id="status"></div><div id="legend"></div><button id="checkUpdates" data-action="updates"><i data-i="refresh"></i>Check for updates</button><button id="feedback" data-action="feedback" aria-haspopup="dialog" title="Report a bug or suggest a feature"><i data-i="feedback"></i>Feedback</button><button data-action="help"><i data-i="help"></i> Controls</button></footer>
+<section class="page" id="storage" hidden></section><section class="page" id="humans" hidden></section>
+<footer><div id="status"></div><div id="legend"></div>
+ <button id="checkUpdates" data-action="updates"><i data-i="refresh"></i>Check for updates</button>
+ <a id="joinDiscord" href="https://discord.gg/uJx9XTatUU" target="_blank" rel="noopener noreferrer" title="Open the Watchkeeper Discord invitation" aria-label="Join Discord">
+  <svg aria-hidden="true" viewBox="0 0 24 21" fill="currentColor" fill-rule="evenodd"><path d="M4 4 Q6 2.6 9 2.2 L10 4 Q12 3.7 14 4 L15 2.2 Q18 2.6 20 4 Q23.5 9.8 23 16 Q21 18 17 19 L15.5 16.8 L18 15.5 Q12 18.3 6 15.5 L8.5 16.8 L7 19 Q3 18 1 16 Q.5 9.8 4 4 Z M6.5 11 A2 2.4 0 1 1 10.5 11 A2 2.4 0 1 1 6.5 11 Z M13.5 11 A2 2.4 0 1 1 17.5 11 A2 2.4 0 1 1 13.5 11 Z"/></svg>
+  <span>Join Discord</span>
+ </a>
+ <button id="feedback" data-action="feedback" aria-haspopup="dialog" title="Report a bug or suggest a feature"><i data-i="feedback"></i>Feedback</button>
+ <button data-action="help"><i data-i="help"></i> Controls</button>
+</footer>
 <div id="layoutGuide" hidden>
  <span><i data-i="grip"></i>Drag to move</span>
  <span><i data-i="resize"></i>Drag a corner to resize</span>

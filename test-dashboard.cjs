@@ -31,6 +31,52 @@ test('The 8×8 stays in Explore even alongside the barge unless a dashboard is p
  assert.equal(mode('aboard',pose,null,null,reading,null,now).name,'aboard');
 });
 
+test('Unmatched live cargo cannot add a second world to a saved inventory',()=>{
+ const added={id:'BP_Inventory_PlayerBox_C99',items:[metal(5)]};
+ const unmatched=merge(saved,{boxes:[added,{id:ship,items:null}]});
+ assert.equal(unmatched.boxMatch,false,'Malformed rows cannot establish an actor match');
+ assert.deepEqual(unmatched.boxes.map(b=>b.id),[added.id]);
+ assert.equal(unmatched.backpack,null,'Do not count the saved backpack alongside unrelated live cargo');
+ assert.equal(unmatched.pack,undefined);
+ const empty=merge(saved,{boxes:[],backpack:[]},null,null,unmatched.boxMatch);
+ assert.equal(empty.boxMatch,false);
+ assert.deepEqual(empty.boxes,[]);
+ assert.deepEqual(empty.backpack,[]);
+ const clash={id:ship,items:[],aboard:true};
+ const ambiguous=merge(saved,{boxes:[clash,added]},null,null,empty.boxMatch);
+ assert.equal(ambiguous.boxMatch,false,'One ID among two otherwise different sets is not enough');
+ assert.deepEqual(ambiguous.boxes.map(b=>b.id),[ship,added.id]);
+ assert.equal(ambiguous.backpack,null);
+ assert.equal(ambiguous.boxes[0].x,undefined,'Do not borrow a matching name or position');
+ assert.notEqual(ambiguous.boxes[0].name,'Parts');
+ assert.ok(!Deck.model(ship,ambiguous,{inventory:saved,boat:{x:5,y:4,yaw:0}}).target);
+ const linked=merge(saved,{boxes:[{id:ship,items:[]},{id:shore,items:[]},added]},null,null,ambiguous.boxMatch);
+ assert.equal(linked.boxMatch,true);
+ assert.equal(linked.boxes.length,3,'Match re-enables saved boxes outside the live scan');
+ const unloaded=merge(saved,{boxes:[]},null,null,linked.boxMatch);
+ assert.equal(unloaded.boxMatch,true,'A valid empty scan retains the existing source match');
+ const distant=merge(saved,{boxes:[added]},null,null,unloaded.boxMatch);
+ assert.deepEqual(getBox(distant,shore),saved.boxes[1]);
+ assert.equal(distant.boxMatch,true);
+ assert.deepEqual(saved.boxes.map(b=>b.id),[ship,shore]);
+});
+
+test('Backpack and box totals stay separate until a valid box joins the sources',()=>{
+ const scan={boxes:[],backpack:[wire(2)]};
+ const unlinked=merge(saved,scan);
+ assert.deepEqual(unlinked.boxes,saved.boxes,'A backpack alone cannot rule out the saved world');
+ assert.equal(unlinked.boxMatch,null);
+ assert.equal(unlinked.boxes.some(b=>b.live),false);
+ assert.deepEqual(unlinked.backpack,[{...wire(2),name:'Copper Wire'}]);
+ const matched=merge(saved,{boxes:[{id:ship,items:[]}]},null,null,unlinked.boxMatch);
+ const partial=merge(saved,scan,null,null,matched.boxMatch);
+ assert.equal(partial.boxMatch,true);
+ assert.deepEqual(partial.boxes,saved.boxes,'Confirmed sources can use saved boxes outside the current scan');
+ assert.deepEqual(partial.backpack,unlinked.backpack);
+ const noBoxes=merge({...saved,boxes:[]},{boxes:[{id:ship,items:[metal(3)]}]});
+ assert.equal(noBoxes.backpack,null,'Live boxes alone cannot borrow a backpack from a boxless save');
+});
+
 test('A transfer replaces both affected inventories, including the emptied backpack',()=>{
  const before=structuredClone(saved);
  const snapshot={backpack:[],pack:{usedSlots:0,maxSlots:12},
@@ -74,18 +120,20 @@ test('Live actor spelling variants preserve saved routing IDs, names, and attach
  ]});
  assert.equal(getBox(moved,ship).aboard,false);
  assert.equal(getBox(moved,shore).aboard,true);
- assert.notEqual(moved.boxes[0].name,moved.boxes[1].name);
+ assert.deepEqual(moved.boxes.map(b=>b.name),['Moved','Moved']);
+ assert.notEqual(moved.boxes[0].id,moved.boxes[1].id);
 });
 
 test('Signed box IDs match across save, live, stack and deck without losing the sign',()=>{
  const base='BP_Inventory_PlayerBox_C',negative=base+'_-78231',child='BP_Inventory_PlayerBox_Small_C-2';
  const original={boxes:[saved.boxes[0],{...saved.boxes[0],id:negative,name:'Spare'}]};
+ const prior=merge(original,{boxes:[{id:negative,items:[]}]});
  const result=merge(original,{boxes:[
   {id:base+'-78231',items:[wire(6)],aboard:true},
   {id:negative,items:[wire(10)],aboard:true},
   {id:child,items:[],parentBox:base+'_-78231'},
   ...['--1','-_1','-','-9x','-'+'5'.repeat(21)].map(s=>({id:base+s,items:[],aboard:true}))
- ]});
+ ]},null,null,prior.boxMatch);
  assert.equal(result.boxes.length,3);
  assert.equal(getBox(result,negative).items[0].count,6);
  assert.equal(getBox(result,negative).name,'Spare');
@@ -97,27 +145,29 @@ test('Signed box IDs match across save, live, stack and deck without losing the 
 test('A small box keeps its saved identity when live, even with the same number as a standard box',()=>{
  const id='BP_Inventory_PlayerBox_Small_C_78231';
  const input={boxes:[...saved.boxes,{id,name:'Cables',aboard:true,items:[wire(3)]}]};
+ const prior=merge(input,{boxes:[{id,items:[]}]});
  const result=merge(input,{boxes:[
   {id:'BP_Inventory_PlayerBox_Small_C78231',items:[wire(7)]},
   {id,items:[wire(7)]},
   {id:'BP_Inventory_PlayerBox_Small_C123',aboard:true,items:[]},
   {id:'BP_Inventory_Container_Small_C124',aboard:true,items:[]}
- ]});
+ ]},null,null,prior.boxMatch);
  assert.equal(result.boxes.length,4);
  assert.equal(getBox(result,id).name,'Cables');
  assert.equal(getBox(result,id).items[0].count,7);
  assert.equal(getBox(result,id).aboard,true);
- assert.equal(getBox(result,'BP_Inventory_PlayerBox_Small_C123').name,'Small box #123');
+ assert.equal(getBox(result,'BP_Inventory_PlayerBox_Small_C123').name,'Small box');
  assert.equal(getBox(result,ship).name,'Parts');
 });
 
 test('An unloaded box is different from an empty one, and duplicate actors never inflate totals',()=>{
  assert.deepEqual(merge(saved,{boxes:[]}),saved);
+ const prior=merge(saved,{boxes:[{id:ship,items:[]}]});
  const merged=merge(saved,{boxes:[
   {id:ship,items:[wire(3)]},{id:'BP_Inventory_PlayerBox_C_78231',items:[wire(3)]},
   {id:'BP_Inventory_PlayerBox_Large_C1900',items:[metal()],name:'  <A>\u0000\u202e  '},
   {id:'BP_Inventory_Invalid_C1901',items:[metal()]},null
- ]});
+ ]},null,null,prior.boxMatch);
  assert.equal(merged.boxes.length,3);
  assert.equal(getBox(merged,ship).items[0].count,3);
  assert.deepEqual(getBox(merged,shore),saved.boxes[1]);
@@ -314,4 +364,43 @@ test('Saved view remains an estimate and live data never borrows a missing boat 
  assert.equal(mode('auto',null,live(point(.25)),null,null,null,now).name,'explore');
  assert.equal(mode('auto',{...pose,boat:null},pose,null,null,null,now).name,'explore');
  assert.equal(mode('auto',null,null,null,null,null,now).name,'sailing');
+});
+
+test('Equal container labels preserve IDs and paired deck positions without generated suffixes',()=>{
+ const boxes=['Resources','Resources','Kit #12',undefined].map((name,i)=>({
+  name,id:'BP_Inventory_PlayerBox_C'+(12000+i),items:i?[metal()]:[],aboard:true,x:.05,y:i?.03:-.03,z:1
+ }));
+ const scan={boxes,at:now/1000,storageVersion:2,boat:{...point(0),yaw:0},session:'world'};
+ const result=Deck.labelPositions(merge(null,scan,null,live()),null,live(),scan,live());
+ assert.deepEqual(result.boxes.map(b=>b.name),['Resources','Resources','Kit #12','Storage box']);
+ assert.equal(result.boxes[0].location,'Port · Toward bow');
+ assert.equal(result.boxes[1].location,'Starboard · Toward bow');
+ assert.equal(new Set(result.boxes.map(b=>b.id)).size,4);
+ assert.equal(Deck.labelPositions(merge(null,scan,null,live()),null,live(),null,null).boxes[0].location,undefined);
+});
+
+test('Build preview and placement do not inflate All boxes or change Ship or save matching',()=>{
+ const {catalog}=require('./cargo.js');
+ const preview={id:'BP_Inventory_PlayerBox_C2147452573',loose:true,x:0,y:0,z:0,items:[],usedSlots:0};
+ const placement={...preview,id:'BP_Inventory_PlayerBox_C2147452112'};
+ const finished={id:'BP_Inventory_PlayerBox_C661564388',aboard:true,name:'Container',
+  x:92.046,y:39.015,z:2.001,maxWeight:100,weight:0,usedSlots:0,items:[]};
+ const old={id:ship,items:[],aboard:true};
+ const scan=boxes=>merge(saved,{storageVersion:2,boxes:[old,{id:shore,items:[],aboard:false},...boxes]});
+ for(const extras of [[],[preview],[preview,placement],[preview,placement,finished],[finished]]){
+  const view=scan(extras),m=catalog(view);
+  assert.equal(view.boxMatch,true);
+  assert.equal(m.boxes.length,extras.includes(finished)?3:2);
+  assert.equal(m.ship.length,extras.includes(finished)?2:1);
+  assert.equal(m.boxes.some(r=>r.id===preview.id||r.id===placement.id),false);
+ }
+ assert.equal(merge(saved,{boxes:[old,preview,placement]}).boxMatch,true);
+ assert.deepEqual(merge(saved,{boxes:[preview,placement]}),saved);
+ assert.equal(merge(saved,{boxes:[{...preview,id:ship}]}).boxes[0].items[0].count,7);
+ for(const evidence of [{x:1},{z:.01},{name:'Dock'},{maxWeight:100},{maxSlots:8},
+    {aboard:true},{aboard:false},{parentBox:ship},{items:[wire()]},{loose:false}]){
+  const real={...preview,...evidence};
+  assert.ok(getBox(merge(null,{boxes:[real]}),real.id));
+ }
+ assert.equal(getBox(merge(null,{boxes:[preview,{...finished,id:preview.id}]}),preview.id).aboard,true);
 });

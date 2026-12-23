@@ -59,7 +59,7 @@ const document = {
   querySelector:$,querySelectorAll:()=>[],body:new Field('body'),activeElement:null,
   addEventListener:(kind,fn)=>listeners.set(kind,fn)
 };
-let periodic, fastTimer, chartModel, centered, cargoProps, cargoPosition, pending;
+let periodic, fastTimer, chartModel, chartActions, centered, cargoProps, cargoPosition, pending;
 const chart = {
   set(model){chartModel=model},start(){},resize(){},view:()=>({zoom:5}),
   center(point,zoom){centered={point,zoom}},route(){}
@@ -77,7 +77,7 @@ const globals = {
     fastTimer=fn;return 2;
   },
   clearInterval(id){if(id===2)fastTimer=null},
-  makeChart:()=>chart,
+  makeChart(actions){chartActions=actions;return chart},
   Cargo:{...require('./cargo.js'),render(props){cargoProps=props},updatePosition(pos){cargoPosition=pos}},
   async fetch(url){
     if(offline)throw Error('Disconnected');
@@ -118,6 +118,388 @@ function delay(url){
   let release;
   pending={url,gate:new Promise(resolve=>{release=resolve})};
   return ()=>{pending=null;release()};
+}
+
+async function checkPersonalPins(){
+  const label='Ram Sharks',site='Central Warehouse Alpha';
+  const legacy=(name,x,y)=>({name,x,y,cat:'Pin',hint:'Personal waypoint',color:'#fdb'});
+  const notes=()=>JSON.parse(memory.get('wk1.notes'));
+  const add=(name,coord)=>{
+    click({coord});$('#pinName').value=name;click({action:'addPin'});
+    assert.equal($('#dialog').open,false,'Saving a duplicate label must close the dialog');
+    const key=html('#rail').match(/data-track="([^"]+)"/)?.[1];
+    assert.ok(key&&key!==name,'The course button must identify an individual pin');
+    return key;
+  };
+  for(const theme of ['classic','helm']){
+    memory.clear();state.live=null;
+    memory.set('wk1.theme',JSON.stringify(theme));
+    // A player could already have named a pin like a newly generated ID.
+    memory.set('wk1.notes',JSON.stringify({
+      pins:[legacy(label,14,21),legacy('pin:1',31,41)],target:label,steps:{},qnotes:{},
+      marks:{'Box · Locker <A>':{note:'Legacy storage note'},[label]:{note:'Reef',visited:true},'pin:1':{note:'Buoy'},[site]:{note:'Warehouse'}}
+    }));
+    launch();await settle();
+    const [first,other]=notes().pins;
+    assert.ok(first.id&&other.id&&first.id!==other.id);
+    assert.equal(notes().target,first.id);
+    assert.equal(chartModel.target?.x,14);
+    assert.equal(notes().marks[other.id].note,'Buoy');
+    assert.equal(notes().marks[first.id].note,'Reef');
+    const second=add(label,'22,23');
+    assert.notEqual(second,first.id);
+    assert.doesNotMatch(html('#rail'),/Reef|Clear route|data-mark="visited" checked/);
+    fire('input',{id:'note',value:'Shoal'});
+    change({dataset:{mark:'cleared'},checked:true});
+    click({track:second});
+    assert.equal(chartModel.target?.x,22);
+    launch();await settle();
+    assert.equal(chartModel.target?.name,label);
+    assert.equal(chartModel.target?.x,22);
+    assert.deepEqual(notes().pins.filter(p=>p.name===label).map(p=>p.id),[first.id,second]);
+    $('#search').value=label;fire('input',{id:'search'});
+    const results=html('#popover');
+    assert.deepEqual([...results.matchAll(/data-place="([^"]+)"/g)].map(m=>m[1]).sort(),[first.id,second].sort());
+    click({tab:'book'});
+    for(const list of [results,html('#book')]){
+      assert.match(list,/14, 21/);assert.match(list,/22, 23/);
+    }
+    assert.match(html('#book'),/Reef/);assert.match(html('#book'),/Shoal/);
+    click({place:first.id});click({action:'locate'});
+    assert.equal(centered.point.x,14);
+    assert.match(html('#rail'),/Reef/);
+    assert.match(html('#rail'),/data-mark="visited" checked/);
+    assert.doesNotMatch(html('#rail'),/Shoal|Clear route|data-mark="cleared" checked/);
+    click({track:first.id});
+    assert.equal(chartModel.target?.x,14);
+    chartActions.select(chartModel.ports.find(p=>p.id===second));
+    assert.match(html('#rail'),/Shoal/);
+    assert.match(html('#rail'),/data-mark="cleared" checked/);
+    const pressDelete=(overrides={})=>{
+      let handled=false;
+      listeners.get('keydown')({key:'Delete',target:{matches:()=>false},preventDefault(){handled=true},...overrides});
+      return handled;
+    };
+    for(const event of [{repeat:true},{shiftKey:true},{ctrlKey:true},{isComposing:true},
+      {target:{matches:()=>true}},{target:{matches:()=>false,isContentEditable:true}}]){
+      assert.equal(pressDelete(event),false);
+      assert.ok(!$('#dialog').open);
+    }
+    click({action:'removePin'});
+    assert.ok($('#dialog').open);
+    assert.match(html('#dialogin'),/Ram Sharks/);assert.match(html('#dialogin'),/22, 23/);
+    assert.equal(pressDelete(),false);
+    $('#dialog').close();
+    assert.equal(notes().marks[second].note,'Shoal');
+    assert.equal(pressDelete(),true);
+    assert.ok(!$('#dialog').open);
+    assert.equal(pressDelete(),false);
+    assert.equal(notes().marks[second],undefined);
+    assert.equal(chartModel.target?.x,14);
+    launch();await settle();
+    assert.equal(chartModel.target?.x,14);
+    assert.equal(notes().marks[first.id].note,'Reef');
+    assert.equal(notes().marks[second],undefined);
+    assert.ok(!chartModel.ports.some(p=>p.id===second));
+    click({place:first.id});click({action:'removePin'});click({action:'confirmDelete'});
+    assert.ok(!chartModel.target,'Deleting the active pin must clear its course');
+    // Matching a built-in site must not redirect its links or overwrite its notes.
+    const custom=add(site,'24,25');
+    fire('input',{id:'note',value:'Wreck'});
+    click({place:site});
+    assert.match(html('#rail'),/Warehouse<\/textarea>/);
+    assert.doesNotMatch(html('#rail'),/removePin/);
+    assert.equal(pressDelete(),false);
+    click({tab:'storage'});cargoProps.onLocate(cargoProps.inventory.boxes[0]);
+    assert.match(html('#rail'),/Legacy storage note/);
+    assert.equal(notes().marks['box:test'].note,'Legacy storage note');
+    click({track:'box:'+centered.point.boxId});
+    click({place:custom});click({action:'removePin'});click({action:'confirmDelete'});
+    launch();await settle();
+    assert.equal(chartModel.target?.boxId,'test');
+    assert.equal(notes().marks[site].note,'Warehouse');
+    assert.equal(notes().marks[other.id].note,'Buoy');
+    const schools=Array.from({length:12},(_,i)=>add(label,(i+2)+',18'));
+    $('#search').value='ram sharks';fire('input',{id:'search'});
+    const ids=[...html('#popover').matchAll(/data-place="([^"]+)"/g)].map(m=>m[1]);
+    assert.deepEqual(ids.sort(),schools.sort(),'Exact-name searches must include pins beyond the ten nearest results');
+    assert.equal(new Set(ids).size,12);
+  }
+  memory.clear();
+  console.log('Personal pin migration, duplicate names, notes, search, routes and deletion passed in both themes.');
+}
+
+async function checkQuestNames(){
+  const original=save.quests,id='DA_Quest_CU5_5_WayofFluids';
+  const old='5 Wayof Fluids',title='MOSES Field Reserve Program';
+  save.quests=[id,'DA_Quest_BuildFromScan','DA_Quest_CU5_5_Memory_for_Aaron','DA_Quest_CU3_ACaretakersBestFriend',
+    'DA_Quest_New_Main_Repair_The_Navigational_Relay_15','DA_Quest_CU3_CouncilofHumans',
+    'DA_Quest_CU7_3_ProofTests','DA_Quest_Main_NEW_EDEN']
+    .map(id=>({id,status:'InProgress',tasks:[{index:0,value:1}]}));
+  for(const theme of ['classic','helm']){
+    state.live=null;memory.clear();
+    memory.set('wk1.theme',JSON.stringify(theme));
+    memory.set('wk1.pinned',JSON.stringify([id]));
+    memory.set('wk1.notes',JSON.stringify({pins:[],marks:{},steps:{},target:'',qnotes:{[old]:'Old note'}}));
+    launch();await settle();click({tab:'quests'});
+    const page=html('#quests');
+    for(const name of [title,'Scan and Build','Memory for Aaron','A Caretakers Best Friend',
+      'Repair The Navigational Relay 15','The Council of Humanity','3 Proof Tests','EDEN'])
+      assert.ok(page.includes('data-quest="'+name+'"'),name);
+    assert.doesNotMatch(page,/Wayof|Way of Fluids|Build From Scan|5 Memory for Aaron/);
+    click({quest:title});
+    assert.ok(html('#rail').includes('data-qpin="'+id+'" aria-pressed="true"'));
+    assert.match(html('#rail'),/Old note/);
+    fire('input',{id:'note',value:'Refill'});
+    assert.deepEqual(JSON.parse(memory.get('wk1.notes')).qnotes,{[old]:'Refill'});
+    click({tab:'book'});
+    assert.match(html('#book'),/MOSES Field Reserve Program.*Refill/);
+    clock+=1000;state.live=tick();state.live.quests[0].id=id;await periodic();
+    click({tab:'quests'});
+    assert.match(html('#quests'),/Live quest progress/);
+    assert.match(html('#quests'),/MOSES Field Reserve Program.*2 \/ 4/);
+    click({quest:title});
+    assert.match(html('#rail'),/Refill/);
+    click({qpin:id});assert.deepEqual(JSON.parse(memory.get('wk1.pinned')),[]);
+    click({qpin:id});assert.deepEqual(JSON.parse(memory.get('wk1.pinned')),[id]);
+    state.live=null;launch();await settle();click({quest:title});
+    assert.match(html('#rail'),/Refill/);
+  }
+  save.quests=original;memory.clear();
+  console.log('Quest display names, guide aliases, older notes, pinned IDs and live counters passed in both themes.');
+}
+
+async function checkLatestChanges(){
+ const initial={...state},initialLiveReads=liveReads;
+ const box=(n,count=1)=>({id:'BP_Inventory_PlayerBox_C'+n,name:'Locker '+n,
+  x:n,y:2,aboard:false,items:[{id:'DA_Plate',name:'Plate',count}]});
+ const original={...save,createdAt:1700000000000,inventory:{boxes:[box(1),box(2)],backpack:[]}};
+ const newer={...original,inventory:{boxes:[{...box(1,4),x:8,name:'Moved'},box(2)],backpack:[]}};
+ const fixtures={one:original,two:newer,noDate:{...newer,createdAt:null},other:{...newer,createdAt:1700000001000},
+   changed:{...newer,inventory:{boxes:[box(2),box(3)],backpack:[]}}};
+ const slot=(id,tag)=>({id,tag,at:clock,label:id});
+ const load=async(id,tag)=>{state.slots=[slot(id,tag)];await periodic()};
+ const select=async value=>{change({id:'slots',value});await settle()};
+ const start=async()=>{
+  state.live=null;delete state.inventory;
+  state.slots=[slot('manual','one')];
+  launch({async fetch(url){
+   if(!url.startsWith('/api/save?'))return globals.fetch(url);
+   const fixture=fixtures[url.split('=')[1]];
+   if(!fixture)throw Error('Unreadable fixture');
+   return {ok:true,json:async()=>structuredClone(fixture)};
+  }});
+  await settle();
+ };
+ const track=()=>{click({tab:'storage'});cargoProps.onLocate(cargoProps.inventory.boxes[0]);click({track:'box:'+centered.point.boxId})};
+ const scan=async boxes=>{
+  clock+=1000;state.live={...tick(),seq:clock};
+  state.inventory=boxes?{at:clock/1000,session:'one',boxes,backpack:box(4,8).items}:null;
+  await periodic();
+ };
+ for(const theme of ['helm','classic']){
+  memory.clear();memory.set('wk1.theme',JSON.stringify(theme));
+  await start();track();
+  await load('auto','two');
+  assert.equal(chartModel.target?.x,8,'Latest keeps the save-only course and refreshes its coordinates');
+  assert.equal(JSON.parse(memory.get('wk1.notes')).cargoSource,'auto');
+  await load('elsewhere','other');
+  assert.ok(!chartModel.target,'A conflicting creation time outweighs identical actor IDs');
+  assert.match(html('#status'),/course paused/);
+  await load('auto','other');
+  assert.ok(!chartModel.target,'Reusing a slot for a different world also suspends the course');
+  await load('auto','two');
+  assert.equal(chartModel.target?.x,8);
+  state.slots.push(slot('manual','one'));await select('manual');
+  assert.ok(!chartModel.target,'Even a matching box in a manually selected different slot must not rebind');
+  await select('');assert.equal(chartModel.target?.x,8);
+  await scan([box(1,9)]);
+  await scan([]);await load('manual','one');
+  assert.equal(chartModel.target?.x,1,'An unloaded target follows a new related save during the same session');
+  click({tab:'storage'});
+  const view=()=>cargoProps.inventory;
+  assert.equal(view().boxMatch,true);assert.equal(view().boxes.length,2);
+  assert.equal(view().boxes[0].items[0].count,1,'No stale live quantities');
+  await scan(null);await scan([]);
+  assert.equal(view().boxMatch,true,'A missing scan does not erase the same-session match');
+  await scan([box(1),box(4)]);
+  assert.equal(view().boxMatch,false,'An early single match cannot override a later conflicting scan');
+  assert.deepEqual([...view().boxes].map(b=>b.id),[box(1).id,box(4).id]);
+  await scan(null);await scan([box(1)]);
+  assert.equal(view().boxMatch,false,'Unloading the unfamiliar box must not turn the collision into a match');
+  await scan([box(2)]);
+  assert.equal(view().boxMatch,true,'Two different saved boxes observed across scans confirm the match');
+  await scan([]);
+  await load('auto','changed');
+  assert.equal(view().boxMatch,null,'The previous matching actor must still be present');
+  assert.equal(view().boxes.length,2);
+  await scan([box(4)]);assert.equal(view().boxMatch,false);
+  await scan(null);await scan([]);assert.equal(view().boxes.length,0,'A gap cannot clear a known mismatch');
+  for(const id of ['manual','auto']){
+   await scan([box(2,18)]);assert.equal(view().boxMatch,true);
+   await load(id,'bad-'+id);
+   assert.equal($('#source').textContent,'Live position');
+   assert.match(html('#status'),/Last good save/);
+   assert.equal(chartModel.navigation.x,30);
+   assert.equal(view().boxes[0].items[0].count,1,'The stale save stays separate, even on a failed same-slot update');
+   assert.equal(view().backpack.length,0);
+   click({tab:'quests'});assert.match(html('#quests'),/Progress from auto/);
+   click({tab:'chart'});clock+=50;state.live={...tick({dx:3}),seq:clock};await fastTimer();
+   assert.equal(chartModel.navigation.x,33,'Fast GPS still follows the game');
+   click({tab:'storage'});await load('auto','changed');
+   assert.doesNotMatch(html('#status'),/Read failed/);
+   assert.equal(view().boxes[0].items[0].count,18,'Reverting to a readable tag restores the feed');
+  }
+  await load('auto','unreadable');
+  assert.match(html('#status'),/Last good save/);
+  await load('manual','one');
+  assert.doesNotMatch(html('#status'),/Read failed/,'A new save must not wait for a different file’s retry timer');
+  assert.equal(view().boxes[0].id,box(1).id);
+  // A later save can omit CreationTime. It must not erase earlier evidence.
+  memory.delete('wk1.notes');await start();track();
+  await load('auto','noDate');
+  assert.equal(chartModel.target?.x,8);
+  await load('elsewhere','other');
+  assert.ok(!chartModel.target,'An undated save must not carry a route into a conflicting world');
+  await load('auto','two');assert.equal(chartModel.target?.x,8);
+  await scan([box(1),box(2)]);await scan([]);
+  await load('manual','noDate');await load('elsewhere','other');
+  click({tab:'storage'});
+  assert.notEqual(view().boxMatch,true,'An undated save must not carry a match into another world');
+  assert.equal(globals.Cargo.catalog(view()).items[0].count,5);
+  // The live scan may still be fresh when a new world reuses a box ID.
+  await scan([box(1,31)]);await scan([box(1,31)]);
+  assert.equal(view().boxMatch,true);
+  await load('manual','one');await periodic();
+  assert.equal(view().boxes[0].items[0].count,1,'A previous scan cannot confirm the new save');
+  assert.equal(view().backpack.length,0);
+  assert.equal($('#source').textContent,'Live position');
+  await scan([]);assert.equal(view().boxMatch,null);
+  await scan([box(1,19)]);assert.equal(view().boxes[0].items[0].count,19);
+  // A later undated snapshot can still belong to the conflicting world.
+  memory.delete('wk1.notes');await start();track();
+  await load('manual','other');await load('manual','noDate');
+  assert.ok(!chartModel.target,'An undated save must not undo a known world conflict');
+  assert.equal(JSON.parse(memory.get('wk1.notes')).cargoCreated,original.createdAt);
+  await load('manual','one');
+  assert.equal(chartModel.target?.x,1,'The original course must recover with its world');
+
+  // Keep the pending saved route separate while the live scan disagrees.
+  await scan([box(1,8),box(4,3)]);
+  await load('auto','two');
+  assert.ok(!chartModel.target,'A mismatched live scan must keep the course paused');
+  await load('auto','broken');await load('auto','two');
+  offline=true;await periodic();offline=false;
+  assert.ok(!chartModel.target);
+  if(theme==='helm'){await periodic();await scan([box(2,9)])}
+  await scan([{...box(1,10),x:12},box(2,20)]);
+  assert.equal(chartModel.target?.x,12,'A matching scan must restore the course at live coordinates');
+  assert.equal(JSON.parse(memory.get('wk1.notes')).cargoSource,'auto');
+  click({tab:'storage'});
+  await load('manual','other');
+  assert.equal(view().boxes[0].items[0].count,4);
+  offline=true;await periodic();offline=false;await periodic();
+  assert.equal(view().boxes[0].items[0].count,4,'A failed poll must not revive the previous world scan');
+  change({id:'useFeed',checked:false});await settle();
+  change({id:'useFeed',checked:true});await settle();
+  assert.equal(view().boxes[0].items[0].count,4,'A feed toggle must not revive the previous world scan');
+  await scan([box(1,12),box(2,11)]);
+  assert.equal(view().boxes[0].items[0].count,12,'A new scan can confirm the current world');
+ }
+ Object.assign(state,initial);delete state.inventory;memory.clear();liveReads=initialLiveReads;
+ console.log('Latest save rotation, source evidence, transient scan gaps and GPS after decode failures passed in both themes.');
+}
+
+async function checkSourceIsolation(){
+ const initial={...state},initialLiveReads=liveReads;
+ const box=(n,count=1)=>({id:'BP_Inventory_PlayerBox_C'+n,name:'Box '+n,
+   x:1+n/100,y:2,z:0,aboard:false,items:[{id:'DA_Food_Nutri-Core',name:'Nutri-Core',count}]});
+ const fileA={...save,inventory:{boxes:[box(1,3)],backpack:[]}};
+ const fileB={...save,player:{...save.player,x:120},inventory:{boxes:[box(2)],backpack:[]}};
+ const select=async value=>{change({id:'slots',value});await settle()};
+ const visible=()=>cargoProps.inventory.boxes.map(b=>b.id).join(',');
+ for(const theme of ['helm','classic']){
+  memory.clear();memory.set('wk1.theme',JSON.stringify(theme));
+  state.slots=[{id:'a',tag:'one',at:clock,label:'Manual 1'},{id:'b',tag:'two',at:clock-1000,label:'Manual 2'}];
+  const scan=(session,boxes)=>{
+   clock+=1000;
+   state.live={...tick({session}),seq:clock};
+   state.inventory={session,at:clock/1000,boxes};
+  };
+  scan('first',[box(3,18)]);
+  launch({async fetch(url){
+   if(!url.startsWith('/api/save?'))return globals.fetch(url);
+   const snapshot=structuredClone(url.endsWith('two')?fileB:fileA);
+   if(pending?.url===url)await pending.gate;
+   return {ok:true,json:async()=>snapshot};
+  }});
+  await settle();click({tab:'storage'});
+  assert.equal(visible(),box(3).id);
+  assert.match(html('#status'),/Live storage only/);
+  click({action:'sync'});assert.match(html('#dialogin'),/No reliable box match/);
+  click({action:'close'});
+  cargoProps.onLocate(cargoProps.inventory.boxes[0]);click({track:'box:'+centered.point.boxId});
+  assert.equal(chartModel.target?.boxId,box(3).id);
+  scan('first',[box(1),box(3)]);await periodic();
+  assert.equal(chartModel.target?.boxId,box(3).id,'A new match must keep the same live target');
+  scan('first',[box(1)]);await periodic();
+  assert.ok(!chartModel.target,'An unloaded live-only target has no known position');
+  scan('first',[box(1),box(3)]);await periodic();
+  assert.equal(chartModel.target?.boxId,box(3).id,'A temporary unload must not erase a live-only course');
+  click({tab:'storage'});cargoProps.onLocate(cargoProps.inventory.boxes[0]);click({track:'box:'+centered.point.boxId});
+  assert.equal(chartModel.target?.boxId,box(1).id);
+  const manual=state.slots[0];
+  state.slots[0]={id:'auto',tag:'auto',at:clock,label:'Autosave'};await periodic();
+  assert.equal(chartModel.target?.boxId,box(1).id,'A matched autosave in the same session keeps the current course');
+  state.slots[0]=manual;scan('changed',[box(1),box(3)]);await periodic();
+  assert.ok(!chartModel.target,'A different session must not carry a route to another slot');
+  state.slots[0]={id:'auto',tag:'auto',at:clock,label:'Autosave'};await periodic();
+  assert.equal(chartModel.target?.boxId,box(1).id,'The autosave still has its original course');
+  click({track:chartModel.target.name});click({tab:'storage'});
+  state.slots[0]=manual;scan('first',[box(1),box(3)]);await periodic();
+  scan('first',[box(3)]);await periodic();
+  assert.equal(visible(),[box(1).id,box(3).id].join(','),'Same session may unload the original box');
+  state.slots[0].tag='revised';await periodic();
+  assert.equal(visible(),[box(1).id,box(3).id].join(','),'The replacement still contains the matched box');
+  scan('first',[box(1)]);await periodic();
+  scan('pack-only',[]);state.inventory.backpack=box(3,7).items;await periodic();
+  assert.equal(visible(),box(1).id,'The saved box stays available separately from the new live backpack');
+  assert.equal(cargoProps.inventory.boxMatch,null);
+  assert.equal(globals.Cargo.catalog(cargoProps.inventory).items[0].count,3);
+  assert.equal(cargoProps.inventory.backpack[0].count,7);
+  assert.match(html('#status'),/Live backpack counted separately/);
+  scan('other',[box(3)]);await periodic();
+  assert.equal(visible(),box(3).id,'A new live session needs fresh evidence');
+  click({tab:'chart'});
+  const releasePose=delay('/api/live');
+  state.live={...state.live,at:clock+20,seq:clock+20,player:{x:300,y:5}};
+  const pose=fastTimer();await settle();
+  await select('a');releasePose();await pose;
+  assert.equal(chartModel.navigation.x,fileA.player.x);
+  assert.match(html('#status'),/Saved only/);
+  click({action:'sync'});assert.match(html('#dialogin'),/id="useFeed" disabled/);
+  click({action:'close'});click({tab:'quests'});
+  assert.match(html('#quests'),/Progress from Manual 1/);
+  click({tab:'storage'});assert.equal(visible(),box(1).id);
+  cargoProps.onLocate(cargoProps.inventory.boxes[0]);click({track:'box:'+centered.point.boxId});
+  assert.equal(chartModel.target.boxId,box(1).id);
+  await select('b');
+  assert.equal(chartModel.navigation.x,fileB.player.x);assert.ok(!chartModel.target);
+  await select('a');
+  assert.equal(chartModel.target?.boxId,box(1).id,'The previous slot keeps its course');
+  const releaseSave=delay('/api/save?tag=two');
+  await select('b');await select('');releaseSave();await settle();
+  assert.equal(chartModel.navigation.x,30,'An old manual decode cannot displace the current live pose');
+  click({tab:'storage'});assert.equal(visible(),box(3).id);
+  change({id:'useFeed',checked:false});await settle();assert.equal(visible(),box(1).id);
+  await select('a');await select('');assert.equal(visible(),box(1).id,'Auto respects a previously paused feed');
+  state.slots=[];await periodic();await select('a');
+  assert.ok(!chartModel.navigation,'A missing selected slot cannot fall through to live');
+  click({action:'sync'});assert.match(html('#dialogin'),/Selected save unavailable/);
+ }
+ Object.assign(state,initial);delete state.inventory;liveReads=initialLiveReads;
+ memory.clear();
+ console.log('Manual save isolation, unmatched live boxes, delayed reads and slot-specific cargo routes passed.');
 }
 
 async function checkRunner(){
@@ -556,7 +938,7 @@ async function checkFirstSave(){
   assert.equal(saveReads,count+1,'Auto-detect the first save while live');
   assert.match(html('#dialogin'),/Loaded Autosave/,'An open connection dialog should show the first save');
   click({action:'close'});
-  assert.match(html('#status'),/Saved .* GPS live/);
+  assert.match(html('#status'),/File modified .* GPS live/);
   assert.equal(chartModel.navigation.x,30);
   state.live=null;await periodic();
   assert.equal(chartModel.navigation.x,save.player.x,'Fall back to the new save when live data stops');
@@ -721,7 +1103,373 @@ async function checkThemes(){
   assert.equal(memory.get('wk1.layout.helm.v1.aboard'),original);
   console.log('Theme picker, Helm dashboards and independent Classic layouts passed.');
 }
+async function checkReserves(){
+  assert.doesNotMatch(read('style.css'),/\.wkFill\s*\{[^}]*animation|wkFillRise/,'Reserve fills must not animate from empty on live updates');
+  save.build=656598;
+  const initial=state.slots,priorLive=state.live;
+  for(const theme of ['classic','helm']){
+    state.live=null;
+    memory.clear();memory.set('wk1.theme',JSON.stringify(theme));
+    state.slots=[{id:'manual',tag:'fuel1',at:clock,label:'Test <boat>'}];
+    save.savedAt=1796297869000;
+    save.reserves={main:{diesel:2000,battery:500},diesel:[
+      {kind:'container',amount:2000},{kind:'container',amount:2000}],
+      battery:[{kind:'portable',amount:500},{kind:'large',amount:9300}],
+      petrol:[{kind:'barrel',amount:135},{kind:'large',amount:9630}]};
+    const sandbox=launch();await settle();
+    click({dashboard:'sailing'});
+    assert.doesNotMatch(html('#rail'),/tile-reserves/);
+    assert.match(html('#tanks'),/data-action="vesselReserves" aria-pressed="false"/);
+    assert.doesNotMatch(html('#tanks'),/wkStoredRow/);
+    click({action:'vesselReserves'});
+    assert.match(html('#tanks'),/data-action="vesselReserves" aria-pressed="true"/);
+    assert.match(html('#tanks'),/Total aboard/);
+    assert.equal((html('#tanks').match(/class="wkFill"/g)||[]).length,2);
+    assert.match(html('#tanks'),/100% of 6,000 L rated/);
+    assert.match(html('#tanks'),/28% of 36.5 kWh rated/);
+    assert.match(html('#tanks'),/Rated capacity unavailable/);
+    assert.equal(sandbox.reserveGauge('diesel',{fill:0,capacity:2000}).percent,'0%');
+    assert.equal(sandbox.reserveGauge('diesel',{fill:.9999,capacity:2000}).percent,'&gt;99%');
+    assert.equal(sandbox.reserveGauge('battery',{fill:.001,capacity:6000}).percent,'&lt;1%');
+    assert.match(html('#tanks'),/>2,000 L<\/span><strong>6,000 L</);
+    assert.match(html('#tanks'),/>10.3 kWh</);
+    assert.match(html('#tanks'),/>9,765 L</);
+    assert.match(html('#tanks'),/data-action="alerts"/);
+    assert.match(html('#tanks'),/Saved Dec /);
+    assert.doesNotMatch(html('#rail'),/tile-reserves/);
+    click({action:'vesselReserves'});
+    assert.match(html('#tanks'),/wkStoredRow/);
+    click({action:'vesselGauges'});
+    click({action:'vesselGauges'});
+    assert.doesNotMatch(html('#tanks'),/wkStoredRow/);
+    assert.match(html('#tanks'),/wkProfile|ship\.svg/);
+    click({action:'vesselReserves'});
+    click({layout:'edit'});click({layout:'panels'});
+    assert.match(html('#layoutChoices'),/data-panel="reserves"/);
+    click({layout:'toggle',panel:'reserves'});click({layout:'done'});click({layout:'save'});
+    assert.match(html('#rail'),/tile-reserves/);
+    assert.match(html('#rail'),/>6,000 L</);
+    assert.match(html('#rail'),/Rated 36.5 kWh/);
+    assert.match(html('#rail'),/Boat 2,000 L · 2 extras 4,000 L/);
+    assert.match(html('#rail'),/>10.3 kWh</);
+    assert.match(html('#rail'),/>9,765 L</);
+    assert.match(html('#rail'),/wkReserveTime">Saved /);
+    // The live aggregate and the old gauge values must not enter the saved sum.
+    await step();
+    click({dashboard:'sailing'});
+    assert.match(html('#rail'),/>6,000 L</);
+    assert.doesNotMatch(html('#tanks'),/Grid|wkLevel|class="reading"|wkLive|wkProfile|ship\.svg/);
+    click({action:'vesselGauges'});
+    assert.match(html('#tanks'),/Grid/);
+    assert.match(html('#rail'),/tile-reserves/);
+    click({action:'vesselReserves'});
+    assert.match(html('#tanks'),/>6,000 L</);
+    assert.doesNotMatch(html('#tanks'),/7,780 L/);
+    click({action:'reserveOptions',reserveKey:'battery'});
+    assert.equal(document.activeElement.id,'batterySize');
+    assert.match(html('#dialogin'),/Reserve filters/);
+    assert.match(html('#dialogin'),/Test &lt;boat&gt;/);
+    assert.match(html('#dialogin'),/Extra-large tanks only/);
+    $('#dieselSize').value='container';$('#batterySize').value='large';
+    $('#petrolSize').value='large';
+    $('#dieselMain').checked=false;$('#batteryMain').checked=true;
+    $('#reserveForm').onchange();
+    assert.equal(html('#dieselPreview'),'4,000 L');
+    assert.equal(html('#batteryPreview'),'9.8 kWh');
+    assert.equal(html('#petrolPreview'),'9,630 L');
+    assert.match(html('#batteryGroups'),/Excluded/);
+    assert.match(html('#dieselGroups'),/Tanks × 2/);
+    $('#reserveForm').onsubmit({preventDefault(){}});
+    assert.equal($('#dialog').open,false);
+    assert.match(html('#rail'),/>4,000 L</);
+    assert.match(html('#rail'),/>9.8 kWh</);
+    assert.match(html('#rail'),/Filtered/);
+    assert.match(html('#tanks'),/Selected/);
+    assert.match(html('#tanks'),/100% of 4,000 L rated/);
+    assert.match(html('#tanks'),/27% of 36 kWh rated/);
+    assert.match(html('#tanks'),/>Off<\/span><strong>4,000 L</);
+    assert.match(html('#tanks'),/>9.8 kWh</);
+    assert.match(html('#tanks'),/>9,630 L</);
+    assert.deepEqual(JSON.parse(memory.get('wk1.reserveFilters')),
+      {diesel:'container',battery:'large',petrol:'large',dieselMain:false,batteryMain:true});
+    state.live=null;
+    launch();await settle();click({dashboard:'sailing'});
+    assert.match(html('#tanks'),/data-action="vesselReserves" aria-pressed="true"/);
+    assert.match(html('#tanks'),/>4,000 L</);
+    assert.match(html('#rail'),/>4,000 L</);
+    assert.match(html('#rail'),/>9.8 kWh</);
+    state.slots[0].tag='fuel2';
+    save.reserves={main:{diesel:30,battery:0},diesel:[
+      {kind:'large',amount:3.25},{kind:'barrel',amount:210},{kind:'container',amount:null}],battery:[]};
+    await periodic();
+    assert.match(html('#rail'),/Subtotal · 3.3 L/);
+    for(const area of ['#rail','#tanks']){
+      assert.match(html(area),/No recorded amount for 1 tank/);
+      assert.doesNotMatch(html(area),/1 unread|data-resource="petrol"/);
+    }
+    assert.match(html('#tanks'),/>Subtotal .*3.3 L</);
+    assert.match(html('#tanks'),/Incomplete readings. Fill unavailable/);
+    const uncertain={main:{diesel:null,battery:0},diesel:[],battery:[],partial:{diesel:['container']}};
+    const warning=filters=>sandbox.reserveWarning('diesel',sandbox.Helm.reserves(uncertain,filters).diesel);
+    assert.match(warning({}),/built-in tank.*other storage could not be verified/);
+    assert.doesNotMatch(warning({diesel:'large'}),/other storage/);
+    assert.doesNotMatch(html('#rail'),/data-resource="petrol"/);
+    assert.doesNotMatch(html('#rail'),/>4,000 L</);
+    assert.match(html('#rail'),/>0 kWh</);
+    state.slots[0].tag='barrels';
+    save.reserves.diesel=[{kind:'large',amount:8559.4},{kind:'barrel',amount:null},{kind:'barrel',amount:null}];
+    save.reserves.main.diesel=855.9;
+    await periodic();
+    assert.doesNotMatch(html('#tanks'),/2 barrels/,'A size filter can exclude both missing barrels');
+    click({action:'reserveOptions',reserveKey:'diesel'});
+    $('#dieselSize').value='portable';$('#dieselMain').checked=true;
+    $('#batterySize').value='portable';$('#batteryMain').checked=true;
+    $('#petrolSize').value='portable';
+    $('#reserveForm').onchange();
+    assert.match($('#dieselIssue').textContent,/No recorded amount for 2 barrels/);
+    $('#reserveForm').onsubmit({preventDefault(){}});
+    for(const area of ['#rail','#tanks']){
+      assert.match(html(area),/No recorded amount for 2 barrels/);
+      assert.match(html(area),/9,415\.3 L/);
+      assert.doesNotMatch(html(area),/2 unread/);
+    }
+    delete save.reserves;delete save.savedAt;
+    state.slots[0].tag='fuel3';await periodic();
+    assert.match(html('#rail'),/Could not verify storage/);
+    assert.match(html('#tanks'),/Could not verify storage/);
+    assert.doesNotMatch(html('#tanks'),/9,415\.3 L/);
+    click({action:'vesselGauges'});
+    assert.equal(memory.get('wk1.vesselReserves'),'false');
+    assert.match(html('#rail'),/tile-reserves/);
+    assert.doesNotMatch(html('#rail'),/Subtotal · 3.3 L/);
+  }
+  const oldInventory=save.inventory,previous=state.inventory;
+  const boxes=[{id:'BP_Inventory_PlayerBox_C12',items:[],x:30,y:5,z:3}];
+  save.inventory={boxes,backpack:[]};
+  save.reserves={main:{diesel:2000,battery:500},diesel:[{kind:'container',amount:500}],battery:[],petrol:[]};
+  memory.clear();state.slots=[{id:'manual',tag:'liveFuel',at:clock,label:'Manual 1'}];
+  state.live=tick();
+  state.inventory={session:'one',at:clock/1000,boxes,boat:{x:30,y:5,z:3,yaw:0},
+    reserves:{version:1,count:2,units:{BP_Module_Diesel_Container_C1:{amount:0,capacity:2000},
+      BP_Module_Diesel_Container_C2:{amount:567,capacity:2000}}}};
+  launch();await settle();click({dashboard:'sailing'});click({action:'vesselReserves'});
+  assert.match(html('#tanks'),/Live extras.*Boat saved/);
+  assert.match(html('#tanks'),/2,567 L.*6,000 L rated/);
+  delete state.inventory.reserves.units.BP_Module_Diesel_Container_C1;
+  state.inventory.reserves.count=1;
+  await periodic();
+  assert.match(html('#tanks'),/2,567 L.*4,000 L rated/);
+  state.inventory.at-=10;await periodic();
+  assert.doesNotMatch(html('#tanks'),/Live extras/);
+  assert.match(html('#tanks'),/2,500 L/);
+  save.inventory=oldInventory;state.inventory=previous;delete save.reserves;
+  state.slots=initial;state.live=priorLive;memory.clear();
+  delete save.build;
+  console.log('Saved Reserves panel, filters, separate live gauges and save changes passed in both themes.');
+}
+async function checkHumans(){
+  const person={status:'delivered',pod:null,stats:{intellect:40.000001,patience:10.1199},
+    grownAt:1700000000,deliveredAt:1700000042};
+  const roster={people:[person,{status:'grown',pod:3,stats:{empathy:0}}],
+    pods:[{status:'seed',chilled:false,powered:false,rack:false},
+          {status:'growing',rack:true,powered:true},{status:'grown',rack:true,powered:true}]};
+  const initialSlots=state.slots;
+  for(const theme of ['classic','helm']){
+    memory.clear();memory.set('wk1.theme',JSON.stringify(theme));
+    state.slots=[{id:'manual',tag:'human1',at:clock,label:'Test'}];
+    save.humans=roster;
+    save.savedAt=1796297869000;
+    save.stats={grown:2,delivered:1,launches:5,locations:90};
+    const sandbox=launch();
+    await settle();
+    click({dashboard:'sailing'});
+    assert.doesNotMatch(html('#rail'),/tile-humans/);
+    click({layout:'edit'});click({layout:'panels'});
+    assert.match(html('#layoutChoices'),/data-panel="humans"/);
+    click({layout:'toggle',panel:'humans'});click({layout:'done'});click({layout:'save'});
+    assert.match(html('#rail'),/tile-humans/);
+    assert.match(html('#rail'),/Pod 01 · unchilled seed · no power/);
+    assert.equal(sandbox.humanAlert([{status:'grown',powered:false},{status:'seed',chilled:false}]),'2 pods need attention');
+    const tabs=source.match(/<nav>([\s\S]*?)<\/nav>/)[1];
+    assert.deepEqual([...tabs.matchAll(/data-tab="(\w+)"/g)].map(m=>m[1]),['chart','quests','storage','book','humans']);
+    assert.match(html('#rail'),/data-action="openHumans">View all/);
+    click({action:'openHumans'});
+    assert.equal($('#humans').hidden,false);
+    assert.equal($('#book').hidden,true);
+    assert.match(html('#humans'),/Lazarus pods/);
+    click({tab:'chart'});click({layout:'edit'});click({layout:'toggle',panel:'humans'});
+    click({layout:'cancel'});
+    assert.match(html('#rail'),/tile-humans/);
+    click({tab:'book'});click({filter:'found'});
+    assert.match(html('#book'),/Locations listed in this save · 2 · Game counter · 90/);
+    click({filter:'records'});
+    assert.match(html('#book'),/Locations \(game counter\)/);
+    assert.doesNotMatch(html('#book'),/data-filter="humans"|wkHumanModes/);
+    click({tab:'humans'});
+    assert.equal($('#book').hidden,true);
+    assert.equal($('#humans').hidden,false);
+    let page=html('#humans');
+    assert.match(page,/<h1>Humans<\/h1>/);
+    assert.match(page,/id="humansSearch"/);
+    assert.doesNotMatch(page,/data-filter=|id="bookSearch"|class="seg gap2"/);
+    for(const term of ['One seed was unchilled','1 started','Human 01','Grown · Pod 03','Delivery records · 1','Off rack · No power','<dd>10.1</dd>','<dd>0</dd>','Saved ',
+      'Grown <b>2</b>','Launches <b>5</b>','Pod 01 was without power','2023-11-14T22:13:20.000Z','2023-11-14T22:14:02.000Z'])
+      assert.ok(page.includes(term),term);
+    assert.doesNotMatch(page,/40\.000001|NaN|undefined|ETA|Launch record|Simulated|%/);
+    click({humans:'delivered'});
+    assert.match(html('#humans'),/Human 01/);
+    assert.doesNotMatch(html('#humans'),/Human 02|Lazarus pods/);
+    fire('input',{id:'humansSearch',value:'logic'});
+    click({tab:'book'});
+    assert.ok($('#humans').hidden&&!$('#book').hidden);
+    assert.match(html('#book'),/Locations \(game counter\)/);
+    assert.doesNotMatch(html('#book'),/value="logic"/);
+    click({tab:'humans'});
+    assert.match(html('#humans'),/Delivery history/);
+    assert.doesNotMatch(html('#humans'),/value="logic"/);
+    click({humans:'pods'});
+    assert.match(html('#humans'),/Lazarus pods/);
+    assert.doesNotMatch(html('#humans'),/Human 01|Delivery record<\/span>/);
+    click({humans:'all'});
+    const rows=[{textContent:'Pod 02 Growth started',dataset:{stage:'growing'}},{textContent:'Human 01 Delivered'}],zero={};
+    const root={querySelectorAll:()=>rows,querySelector:()=>zero};
+    sandbox.filterHumanLog(root,'GROWing');
+    assert.deepEqual(rows.map(x=>x.hidden),[false,true]);
+    sandbox.filterHumanLog(root,'not found');
+    assert.equal(zero.hidden,false);
+    sandbox.filterHumanLog(root,'');
+    assert.ok(zero.hidden&&rows.every(x=>!x.hidden));
+    rows[0].textContent='Pod 01 Unchilled seed';
+    rows[1].textContent='Pod 02 Chilled seed';
+    sandbox.filterHumanLog(root,'chilled');
+    assert.deepEqual(rows.map(x=>x.hidden),[true,false]);
+    sandbox.filterHumanLog(root,'chilled seed');
+    assert.deepEqual(rows.map(x=>x.hidden),[true,false]);
+    sandbox.filterHumanLog(root,'unchilled seed');
+    assert.deepEqual(rows.map(x=>x.hidden),[false,true]);
+    rows[0].textContent='Pod 01 No power Rack unpowered';
+    rows[1].textContent='Pod 02 Pod powered Rack powered';
+    sandbox.filterHumanLog(root,'powered');
+    assert.deepEqual(rows.map(x=>x.hidden),[true,false]);
+    sandbox.filterHumanLog(root,'unpowered');
+    assert.deepEqual(rows.map(x=>x.hidden),[false,true]);
+    const podText=(powered,rack,rackPowered)=>sandbox.humanPodCard({status:'seed',powered,rack,rackPowered},0).replace(/<[^>]*>/g,' ');
+    rows[0].textContent=podText(false,true,true);
+    rows[1].textContent=podText(true,true,false);
+    sandbox.filterHumanLog(root,'unpowered');
+    assert.deepEqual(rows.map(x=>x.hidden),[false,false],'Find either a pod or a rack without power');
+    sandbox.filterHumanLog(root,'pod unpowered');
+    assert.deepEqual(rows.map(x=>x.hidden),[false,true]);
+    sandbox.filterHumanLog(root,'rack unpowered');
+    assert.deepEqual(rows.map(x=>x.hidden),[true,false]);
+    rows[0].textContent=podText(false,false,null);
+    rows[1].textContent=podText(null,true,null);
+    for(const q of ['unpowered','no power']){
+      sandbox.filterHumanLog(root,q);
+      assert.deepEqual(rows.map(x=>x.hidden),[false,true]);
+    }
+    sandbox.filterHumanLog(root,'powered');
+    assert.deepEqual(rows.map(x=>x.hidden),[true,true]);
+    const paused={people:[],pods:[{status:'growing',chilled:null,rack:true,paused:true,rackPowered:true,powered:true}]};
+    assert.equal(sandbox.humanSummary(paused).chilled,null);
+    assert.match(sandbox.humanLog(paused,'all'),/Cooling unknown/);
+    // The paused rack view showed 32% and 5:04. These are seconds of growth,
+    // not time elapsed on the viewer clock. A completed pod overrides all timers.
+    const growth={elapsed:146.06106567382812,duration:450.0584411621094,speed:1,profession:'Nutrient Handler',
+      processing:['Nutri-Core'],stats:{intellect:90.50,logic:0}};
+    const active={...paused.pods[0],chilled:true,growth};
+    const cards={people:[],pods:[{status:'empty'},active]};
+    const pausedLog=sandbox.humanLog(cards,'all',clock);
+    assert.match(pausedLog,/5:04 left at save<\/b>/);
+    const incomplete=sandbox.humanSummary({...cards,podsIncomplete:true});
+    assert.deepEqual([incomplete.growing,incomplete.grown,incomplete.chilled],[null,null,null]);
+    const conflict=sandbox.humanPersonCard({...person,stats:{},statsUnverified:true},0,false);
+    assert.match(conflict,/attributes could not be verified/);
+    assert.doesNotMatch(conflict,/No attributes recorded/);
+    assert.match(sandbox.humanPersonCard({...person,stats:{}},0,false),/No attributes recorded/);
+    for(const term of ['32%','5:04 left','Paused','Nutrient Handler','Nutri-Core','90.5','<dd>0</dd>',
+                       'Target profession','value="32"','Pod 02','estimates at save time'])assert.ok(pausedLog.includes(term),term);
+    assert.ok(pausedLog.indexOf('Pod 02')<pausedLog.indexOf('Pod 01'));
+    assert.equal(sandbox.growthPanelHint(cards.pods),'Pod 02 · Paused · 32% · 5:04 left at save');
+    const running={...active,paused:false,growth:{...growth,elapsed:64.05034637451172}};
+    assert.match(sandbox.humanPodCard(running,2),/>Growing</);
+    for(const speed of [undefined,null,0,-1,NaN,Infinity,'1']){
+      const unconfirmed=sandbox.humanPodCard({...running,growth:{...growth,speed}},2);
+      assert.match(unconfirmed,/>Growth started</);
+      assert.doesNotMatch(unconfirmed,/>Growing<|6:26 left/);
+    }
+    assert.match(sandbox.humanPodCard(running,2),/14%[\s\S]*6:26 left/);
+    assert.equal(sandbox.growthPanelHint([running]),'Pod 01 · 14% · 6:26 left at save');
+    assert.equal(sandbox.growthReading({...running,status:'grown'}),null);
+    assert.doesNotMatch(sandbox.humanPodCard({...running,status:'grown'},0),/progress|Nutrient Handler/);
+    for(const invalid of [{elapsed:null},{duration:null},{duration:-1},{elapsed:-1},{elapsed:NaN},{duration:Infinity},{duration:0},{elapsed:451},{elapsed:growth.duration}]){
+      assert.equal(sandbox.growthReading({...active,growth:{...growth,...invalid}}),null);
+    }
+    for(const speed of [0,2,null,NaN])assert.equal(sandbox.growthReading({...active,growth:{...growth,speed}}).remaining,null);
+    assert.equal(sandbox.growthReading({...active,growth:{...growth,elapsed:450}}).percent,99);
+    assert.doesNotMatch(sandbox.humanPodCard({...active,growth:{...growth,profession:'<b>',processing:['<script>']}},2),/<script>|<b><\/strong>/);
+    const missingCooling=sandbox.humanLog({people:[],pods:[{status:'seed'}]},'all',clock,{},'<slot>');
+    assert.match(missingCooling,/Cooling unknown/);
+    assert.doesNotMatch(missingCooling,/0 chilled|<slot>/);
+    assert.match(missingCooling,/&lt;slot&gt;/);
+    save.humans={people:[],pods:[],partial:true};
+    state.slots[0].tag='human2';await periodic();
+    assert.match(html('#humans'),/may be incomplete/);
+    assert.doesNotMatch(html('#humans'),/Human 01|unchilled/);
+    assert.match(html('#humans'),/delivered 0 \(counter 1\)/);
+    assert.ok(html('#humans').includes(sandbox.humanSource(save.savedAt,'Test')));
+    const seated={...person,profession:'Teacher',committee:{name:'HAB_CARE',seat:3,active:true}};
+    const sample={people:[seated,{...person,profession:'Room Supervisor'}],pods:[
+      {status:'seed',rack:true,powered:true,rackPowered:false,paused:true,chilled:true},
+      {status:'seed',rack:false,chilled:false,seedTimeLeft:2828.5,position:{x:69.56995,y:-1.7542}}]};
+    const mismatch=sandbox.humanLog(sample,'all',null,{delivered:1},'A',clock);
+    for(const part of ['Habitat Care · Seat 03','Teacher','Rack unpowered · Paused','delivered 2 (counter 1)',
+      '69.57, -1.75','47 min at save','File modified','Delivery records · 2'])assert.ok(mismatch.includes(part),part);
+    const rosterPage=sandbox.humanLog(sample,'committees');
+    assert.match(rosterPage,/1 seat recorded/);
+    assert.doesNotMatch(rosterPage,/Room Supervisor|Lazarus pods/);
+    const batch=sandbox.humanLog(sample,'delivered');
+    assert.match(batch,/2 deliveries/);
+    assert.equal((batch.match(/class="wkHumanGroup"/g)||[]).length,1);
+    assert.doesNotMatch(batch,/Launch time|ETA/);
+    assert.equal(sandbox.humanSummary({historyAvailable:false,pods:[],people:[]}).delivered,null);
+    assert.equal(sandbox.humanSummary({pods:[],people:[]}).delivered,0);
+    assert.equal(sandbox.humanWarning(sample.pods[0]),true);
+    const unavailable={...sample,historyAvailable:false,partial:true,people:[]};
+    for(const view of ['all','delivered'])assert.match(sandbox.humanLog(unavailable,view),/Human history could not be read/);
+    const dates=sandbox.humanLog({...sample,people:[{...person,deliveredAt:null,grownAt:1700001000},
+      {...person,deliveredAt:1700000042}]},'delivered');
+    assert.ok(dates.indexOf('Delivery date unknown')>dates.indexOf(sandbox.humanDate(1700000042))&&dates.includes(sandbox.humanDate(1700000042)));
+    delete save.savedAt;
+    state.slots[0].tag='missingTime';await periodic();
+    assert.ok(html('#humans').includes(sandbox.humanSource(undefined,'Test',state.slots[0].at)));
+    assert.match(html('#humans'),/Delivered <b>1<\/b>/);
+    assert.ok(sandbox.humanWarning({status:'growing',powered:false}));
+    assert.ok(!sandbox.humanWarning({status:'empty',powered:false}));
+    assert.ok(!sandbox.humanWarning({status:'grown',powered:null}));
+    assert.equal(sandbox.humanTotal(null),'—');
+    assert.equal(sandbox.humanTotal(-1),'—');
+    assert.equal(sandbox.humanTotal(0),0);
+    delete save.humans;
+    state.slots[0].tag='human3';await periodic();
+    assert.match(html('#humans'),/No readable human/);
+    fire('input',{id:'humansSearch',value:'abc'});
+    state.slots=[];await periodic();
+    assert.match(html('#humans'),/Load a save/);
+  }
+  state.slots=initialSlots;
+  delete save.stats;
+  memory.clear();
+  console.log('Independent Humans tab, Logbook filters, saved readings, partial records and save changes passed in both themes.');
+}
+
 async function main(){
+  await checkPersonalPins();
+  await checkLatestChanges();
+  await checkSourceIsolation();
+  await checkReserves();
+  await checkHumans();
+  await checkQuestNames();
   await checkSingleMonitor();
   await checkGameLauncher();
   await checkFirstSave();
@@ -871,7 +1619,7 @@ async function main(){
   assert.equal(centered.point.y,15);
   assert.ok(centered.zoom>=30);
   assert.match(html('#rail'),/Locker &lt;A&gt;/);
-  click({track:centered.point.name});
+  click({track:'box:'+centered.point.boxId});
   assert.equal($('#steer').hidden,false);
   assert.match(html('#steer'),/ETA/);
 

@@ -3,7 +3,7 @@
 // Names from saves, tracking and search are lookup keys, never markup.
 'use strict';
 globalThis.ItemIcons=(()=>{
- const art=new Map(), families=new Map();
+ const art=new Map(), families=new Map(), searchNames=new Map();
  function key(name){
   return String(name??'').toLowerCase()
    .replace(/^da_(?:(?:material|part|itemloot|item|consumable)_)?/,'')
@@ -18,6 +18,13 @@ globalThis.ItemIcons=(()=>{
  function add(names,body){
   const icon=svg(body);
   for(const name of names)art.set(key(name),icon);
+ }
+ // Only named variants of a single item are search aliases. Unrelated items
+ // often share an illustration or a fallback family.
+ function addNamed(names,body){
+  add(names,body);
+  const labels=Object.freeze(names);
+  for(const name of labels)searchNames.set(key(name),labels);
  }
  function family(prefix,body){families.set(key(prefix),svg(body))}
  // Utility colors follow the game connections. Keep these separate from
@@ -293,7 +300,7 @@ globalThis.ItemIcons=(()=>{
    ['Bone Fortify','#5989be','white'],['Digestive Overdrive','#86552f','white'],
    ['Ultimate Genesis','#ffce55','dark','Food Genesis Prime'],['Hyper Evolution','#6dce43','dark'],
    ['Mitochondrial Surge','#ed4624','dark'],['Nanite Infusion','#5ae3ec','dark']
-  ])add(['Food '+name,name,...(alias?[alias]:[])],jar(color,cap));
+  ])addNamed(['Food '+name,name,...(alias?[alias]:[])],jar(color,cap));
   family('Food',jar('#97cfc5','white'));
   add(['Food Mega Fat','[DEV] Mega fat'],line('#ef5e35','M13 44 51 4',4)+repeat(3,i=>
    disc(18+14*i,39-14*i,8,'#c18849','#ffd785',2)));
@@ -304,7 +311,7 @@ globalThis.ItemIcons=(()=>{
    ['Human Growth Hormone','#b6132d','#650e1c','Synthetic human growth hormone'],
    ['Mitochondrial Amplifier','#087bb7','#06426c'],['Nanite Nutrient','#292131','#100e15'],
    ['Omega-3','#e7ba61','#b69052'],['Vitamin D','#b89723','#836b22']
-  ])add([name,'Food '+name,...(alias?[alias]:[])],
+  ])addNamed([name,'Food '+name,...(alias?[alias]:[])],
    shape(color,'M9 10 21 4 55 9 56 37 44 45 9 39Z',strap,1.6)+
    shape('#ffffff40','M9 10 21 4 55 9 44 16Z')+shape('#0f182d40','M44 16 55 9 56 37 44 45Z')+
    line(strap,'M9 24 44 30 55 23M38 7 26 13V42',3)+line('#ffffff66','M12 13 21 15M12 28V35',2.5));
@@ -487,7 +494,7 @@ globalThis.ItemIcons=(()=>{
    ['Tri Composite','Rifle Tri','Tri Composite',3,12,38,shell,'#147bca',ice]
   ];
   for(const [id,label,box,count,w,h,tip,body,glint] of ammo){
-   add(['Ammo '+id,label],rounds(count,w,h,tip,body,glint));
+   addNamed(['Ammo '+id,label],rounds(count,w,h,tip,body,glint));
    add(['Ammo Box '+box],tin(tip));
   }
   family('Ammo Box',tin(gold));
@@ -748,7 +755,7 @@ globalThis.ItemIcons=(()=>{
  const dot=(fill,x,y,r)=>'<circle fill="'+fill+'" cx="'+x+'" cy="'+y+'" r="'+r+'"/>';
  const turn=(a,s)=>'<g transform="rotate('+a+' 32 24)">'+s+'</g>';
  const white='#fff3d7',night='#142d43';
- const memory=(label,art,...aliases)=>add(['Memory '+label,...aliases],art);
+ const memory=(label,art,...aliases)=>addNamed(['Memory '+label,...aliases],art);
  const bear=teddy.replace('#55c5cf','#f47139').replace('#165571','#673d24');
  add(['Teddy','Teddy Bear','Prop Teddy Scan Item','Teddy 01','Teddy Bear 01'],bear);
  add(['Teddy 02','Teddy Bear 02'],bear.replace('#b97437','#bcc5ca').replace('#d4934c','#e8edf1')
@@ -1762,5 +1769,5 @@ globalThis.ItemIcons=(()=>{
   const group=prefixes.find(prefix=>id.startsWith(prefix));
   return group?families.get(group):art.get('crate');
  }
- return Object.freeze({render});
+ return Object.freeze({render,aliases:name=>searchNames.get(key(name))});
 })();

@@ -7,6 +7,26 @@ const vm=require('node:vm');
 const {compare,valid,repository,github}=require('./release.js');
 const repo='Example-Team/Watchkeeper';
 const digest='0123456789abcdef'.repeat(4);
+test('The app and Setup expose the same click-only Watchkeeper Discord invite',()=>{
+ const read=file=>fs.readFileSync(require.resolve('./'+file),'utf8');
+ const url='https://discord.gg/uJx9XTatUU';
+ const html=read('index.html');
+ const link=html.match(/<a id="joinDiscord"[^>]*>[\s\S]*?<\/a>/)?.[0];
+ assert.ok(link?.includes('href="'+url+'"'));
+ assert.match(link,/target="_blank" rel="noopener noreferrer"/);
+ assert.match(link,/Join Discord/);
+ assert.equal(html.split(url).length,2,'no preload or secondary invite');
+ assert.ok(read('desktop/ReleaseFeed.cs').includes('const string DiscordInvite="'+url+'"'));
+ assert.match(read('desktop/Watchkeeper.cs'),/if\(!a.IsUserInitiated \|\| !ReleaseFeed.CanOpen\(a.Uri\)\)return;/);
+ const setup=read('desktop/SetupWindow.cs');
+ assert.match(setup,/if\(!uninstall\)\s*{\s*discord=DiscordButton\(\);/);
+ assert.match(setup,/LinkButton\(label,ReleaseFeed.DiscordInvite\)/);
+ assert.match(setup,/if\(discord!=null\)discord.IsEnabled=false;/);
+ assert.match(setup,/finally\s*\{[^}]*if\(discord!=null\)discord.IsEnabled=true;/);
+ assert.doesNotMatch(setup,/discord\.Visibility\s*=\s*Visibility\.(Collapsed|Hidden)/,
+  'The invite stays available when setup finishes');
+ assert.match(setup,/button.Click \+= \(s,e\) => {\s*try { Process.Start\(new ProcessStartInfo\(url\){UseShellExecute=true}/);
+});
 function release(tag,overrides={}){
  const version=tag.replace(/^v/,'');
  return {tag_name:tag,draft:false,prerelease:version.includes('-'),body:'Updated.',

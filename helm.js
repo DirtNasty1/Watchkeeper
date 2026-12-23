@@ -115,6 +115,85 @@
   };
   return {diesel:tank('diesel',2000),battery:tank('battery',6000)};
  }
+ // A barge reading can already contain connected storage. Add only the
+ // individually identified modules from one snapshot, never the live gauge.
+ const reserveSizes={
+  diesel:['portable','barrel','container','large'],
+  petrol:['portable','barrel','container','large'],
+  battery:['portable','battery','large']
+ };
+ // Saved modules expose their type and amount. Use rated capacity only for
+// validated builds. Different bulk fuel ratings exist across game versions.
+ const fuelRatings={main:2000,portable:200,barrel:500,container:2000};
+ const storageRatings={diesel:fuelRatings,petrol:fuelRatings,
+  battery:{main:6000,portable:500,battery:6000,large:30000}};
+ // Only these classes have been checked against a real boat on this build.
+ const verifiedUnits=new Map([
+  ['BP_Module_Diesel_Container_C',['diesel','container']],
+  ['BP_Module_Petrol_Barrel_C',['petrol','barrel']],
+  ['BP_Module_Petrol_Container_C',['petrol','container']],
+  ['BP_Module_Battery_C',['battery','battery']]
+ ]);
+ function liveReserves(raw,saved,build){
+  if(build!==656598||!saved?.main||raw?.version!==1||!Number.isSafeInteger(raw.count)||
+     raw.count<1||raw.count>128||!raw.units||typeof raw.units!=='object'||Array.isArray(raw.units))return null;
+  const entries=Object.entries(raw.units);
+  if(entries.length!==raw.count)return null;
+  const result={main:saved.main,diesel:[],petrol:[],battery:[],partial:{}};
+  for(const key of Object.keys(reserveSizes)){
+   const kinds=new Set([...verifiedUnits.values()].filter(([resource])=>resource===key).map(([,kind])=>kind));
+   if(!Array.isArray(saved[key])||saved[key].some(row=>!kinds.has(row?.kind))||
+      (saved.partial?.[key]??[]).length!==0)return null;
+  }
+  for(const [id,row] of entries){
+   const type=verifiedUnits.get(/^([A-Za-z_]+_C)-?\d{1,20}$/.exec(id)?.[1]);
+   if(!type)return null;
+   const [key,kind]=type;
+   if(!positive(row?.amount)||row.capacity!==storageRatings[key][kind]||row.amount>row.capacity)return null;
+   result[key].push({kind,amount:row.amount});
+  }
+  return result;
+ }
+ function reserves(snapshot,filters,build){
+  if(!snapshot)return null;
+  function resource(key){
+   const sizes=reserveSizes[key],choice=filters?.[key];
+   const min=sizes.includes(choice)?choice:sizes[0],includeMain=key!=='petrol'&&filters?.[key+'Main']!==false;
+   const groups=sizes.map(kind=>({kind,count:0,missing:0,amount:0}));
+   const ratings=build===656598?storageRatings[key]:null;
+   let rated=includeMain?ratings?.main||0:0;
+   let valid=!!ratings;
+   const rows=snapshot[key],main=positive(snapshot.main?.[key])?snapshot.main[key]:null;
+   if(includeMain&&main>rated)valid=false;
+   const uncertain=snapshot.partial?.[key]??[];
+   let unverified=!Array.isArray(uncertain)||
+    uncertain.some(kind=>!sizes.includes(kind)||sizes.indexOf(kind)>=sizes.indexOf(min));
+   if(!Array.isArray(rows)||rows.length>1024)unverified=true;
+   else for(const row of rows){
+    const group=groups[sizes.indexOf(row?.kind)];
+    if(!group){unverified=true;continue}
+    if(sizes.indexOf(group.kind)>=sizes.indexOf(min)){
+     const cap=ratings?.[group.kind];
+     if(!cap||(positive(row.amount)&&row.amount>cap))valid=false;
+     else rated+=cap;
+    }
+    group.count++;
+    if(positive(row.amount))group.amount+=row.amount;
+    else group.missing++;
+   }
+   let extra=0,count=0,missing=0;
+   for(const group of groups.slice(sizes.indexOf(min))){
+    count+=group.count;extra+=group.amount;missing+=group.missing;
+   }
+   const known=count>missing||(includeMain&&main!==null);
+   const total=known?extra+(includeMain?main??0:0):null;
+   const partial=unverified||(includeMain&&main===null)||missing>0;
+   const capacity=valid&&!partial&&rated>0&&total!==null&&total<=rated?rated:null;
+   return {min,includeMain,main,groups,extra,count,missing,total,unverified,partial,
+    capacity,fill:capacity===null?null:total/capacity};
+  }
+  return {diesel:resource('diesel'),battery:resource('battery'),petrol:resource('petrol')};
+ }
  function quests(value){
   if(!Array.isArray(value)||!value.length||value.length>2048)return null;
   const ids=new Set(),out=[];
@@ -128,8 +207,13 @@
   }
   return out;
  }
+ // Personal waypoint labels are display text. Fixed locations retain their
+ // existing keys so their routes, discovery records and notes stay compatible.
+ function placeKey(p){return p?.cat==='Pin'?p.id:p?.boxId?'box:'+p.boxId.replace(/(_C)_(?=-?\d+$)/,'$1'):p?.name}
  function discoveries(ids,ports){
-  const aliases={Nomad_Tower:'Nomads Tower',Sector_A_Warehouse_Storage:'Central Warehouse Alpha'};
+  const aliases={Nomad_Tower:'Nomads Tower',Sector_A_Warehouse_Storage:'Central Warehouse Alpha',
+   Brighton_Grave_Ruins:'Brighton Grave',Winston_Grave_Ruins:'Winston Grave',
+   Dover_Grave_Ruins:'Dover Grave',Lincoln_Grave_Ruins:'Lincoln Grave',Hampton_Grave_Ruins:'Hampton Grave'};
   const normalize=s=>s.toLowerCase().replace(/[^0-9a-z]/g,'');
   const byName=new Map(ports.map(p=>[normalize(p.name),p]));
   return [...new Set(ids||[])].map(id=>{
@@ -158,5 +242,5 @@
   }
   return groups;
  }
- root.Helm={sample,route,eta,tanks,quests,discoveries,addPoint,summary,yaw,angle,distance,markerMotion};
+ root.Helm={sample,route,eta,tanks,reserves,liveReserves,reserveSizes,quests,placeKey,discoveries,addPoint,summary,yaw,angle,distance,markerMotion};
 })(typeof window==='object'?window:globalThis);

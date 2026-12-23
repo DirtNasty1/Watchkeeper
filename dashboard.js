@@ -5,10 +5,6 @@
  const number=Number.isFinite;
  const count=n=>Number.isSafeInteger(n)&&n>=0&&n<1e9;
  const playerBox=id=>/^BP_Inventory_PlayerBox(?:_Large|_Small)?_C-?\d{1,20}$/.test(id);
- function boxNumber(id){
-  const parts=/_C_?(-?)(\d{1,20})$/.exec(id);
-  return parts?parts[1]+parts[2].slice(-5):id.slice(-5);
- }
  const title=id=>id.replace(/^DA_(?:(?:Material|Part|ItemLoot|Item|Consumable)_)?/,'')
   .replaceAll('_',' ').replace(/([a-z0-9])([A-Z])/g,'$1 $2').replace(/([A-Z])([A-Z][a-z])/g,'$1 $2').trim()||id;
  function contents(input){
@@ -31,24 +27,55 @@
   const maxWeight=weight!==null&&number(row?.maxWeight)&&row.maxWeight>0?row.maxWeight:null;
   return {live:true,usedSlots,maxSlots,weight,maxWeight};
  }
- function merge(saved,snapshot,savedBoat,pose){
+ // Actor save names also appear in the live feed. A lone overlap amid
+ // unfamiliar boxes on BOTH sides is ambiguous, not a reliable match.
+ function overlap(savedIds,otherIds){
+  let hits=0;
+  for(const id of otherIds.keys())if(savedIds.has(id)&&++hits===2)return true;
+  return hits===1&&(savedIds.size===1||otherIds.size===1);
+ }
+ // Build preview and placement each spawn a temporary inventory at the
+ // world origin. Exclude these before matching worlds or counting boxes.
+ function buildPlaceholder(row){
+  return row.loose===true&&row.aboard==null&&row.parentBox==null&&
+   row.x===0&&row.y===0&&row.z===0&&!row.name&&row.usedSlots===0&&
+   row.maxWeight==null&&row.maxSlots==null&&row.weight==null&&
+   Array.isArray(row.items)&&row.items.length===0;
+ }
+ function merge(saved,snapshot,savedBoat,pose,boxMatch,anchors){
   const {boxKey}=root.Deck;
   const frame=root.Deck.inventoryFrame(snapshot,pose);
   const classify=inventory=>root.Deck.classify(inventory,savedBoat,frame);
-  if(!snapshot)return classify(saved);
+  if(!snapshot)return boxMatch===false?{boxes:[],backpack:null,boxMatch}:classify(saved);
   const backpack=contents(snapshot.backpack);
-  const pack=backpack?metrics(snapshot.pack,backpack):saved?.pack;
   const rows=new Map((saved?.boxes||[]).map(b=>[boxKey(b.id),b]));
-  let any=false;
+  const scans=new Map();
   if(Array.isArray(snapshot.boxes)&&snapshot.boxes.length<=2048)for(const row of snapshot.boxes){
    const id=boxKey(row?.id);
-   if(!playerBox(id))continue;
-   const old=rows.get(id);
+   if(!playerBox(id)||scans.has(id)||buildPlaceholder(row))continue;
    const items=contents(row.items);
-   if(!items||old?.live)continue;
+   if(items)scans.set(id,{row,items});
+  }
+  // A partial scan may show the one shared actor before its neighbours
+  // load. Once a conflict appears, seeing that same actor again proves
+  // nothing. A second distinct saved actor can confirm the association.
+  if(anchors?.size===1&&rows.size>1&&scans.size){
+   const [first]=anchors;
+   const second=[...scans.keys()].some(id=>id!==first&&rows.has(id));
+   boxMatch=second||(boxMatch===true&&scans.size===1&&scans.has(first));
+  }else if(boxMatch!==true){
+   if(scans.size&&(rows.size||saved?.backpack?.length))boxMatch=overlap(rows,scans);
+   else if(rows.size&&backpack&&boxMatch!==false)boxMatch=null;
+  }
+  // Decide which source to use BEFORE borrowing a name, location or mount.
+  // A backpack alone leaves the boxes saved and the two totals separate.
+  if(boxMatch===false)rows.clear();
+  else if(!scans.size&&!backpack)return classify(boxMatch===true&&saved?{...saved,boxMatch}:saved);
+  for(const [id,{row,items}] of scans){
+   const old=rows.get(id);
    const positioned=number(row.x)&&number(row.y)&&Math.abs(row.x)<20000&&Math.abs(row.y)<20000;
    const name=(typeof row.name==='string'&&row.name.replace(/[\x00-\x1f\x7f-\x9f<>\u202a-\u202e\u2066-\u2069]/g,'').trim().slice(0,110))||old?.name||
-    ((id.includes('_Large')?'Large box #':id.includes('_Small')?'Small box #':'Storage box #')+boxNumber(id));
+    (id.includes('_Large')?'Large box':id.includes('_Small')?'Small box':'Storage box');
    // Before Beta 6, both a loose box and one attached to shore reported
    // false. Only reconsider an older reading with independent save evidence.
    const legacyLoose=snapshot.storageVersion==null&&row.aboard===false&&old?.loose===true&&!!frame;
@@ -61,13 +88,10 @@
     x:positioned?row.x:old?.x,y:positioned?row.y:old?.y,z:positioned?row.z:old?.z,
     ...(aboard===true&&old?.shipLocal&&!parent?{shipLocal:old.shipLocal}:{}),
     livePosition:positioned,...metrics(row,items)});
-   any=true;
   }
-  if(!any&&!backpack)return classify(saved);
-  const names=new Map();
-  for(const b of rows.values())names.set(b.name,(names.get(b.name)||0)+1);
-  const boxes=[...rows.values()].map(b=>names.get(b.name)>1?{...b,name:b.name+' #'+boxNumber(b.id)}:b);
-  return classify({boxes,pack,backpack:backpack||saved?.backpack||null});
+  const fallback=boxMatch===false?null:saved;
+  const pack=backpack?metrics(snapshot.pack,backpack):fallback?.pack;
+  return classify({boxes:[...rows.values()],pack,backpack:backpack||fallback?.backpack||null,boxMatch});
  }
  function capacity(row){
   if(number(row?.maxWeight)&&row.maxWeight>0&&number(row.weight)&&row.weight>=0){
@@ -110,5 +134,5 @@
   const since=current.pending===name?current.since:now;
   return now-since>=1100?wrap(name,basis):{...current,pending:name,since};
  }
- root.Dashboard={merge,capacity,fresh,mode,nearDeck};
+ root.Dashboard={merge,overlap,capacity,fresh,mode,nearDeck};
 })(typeof window==='object'?window:globalThis);

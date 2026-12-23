@@ -366,9 +366,10 @@ do
         pcall(locate, actor, result)
         return result
     end
+    local discoverySeconds = 4 -- Two inventory ticks. Re-read known boxes every tick.
     local lastWorld, nextScan, names = nil, 0, {}
     local function discover(worldName, now)
-        nextScan, lastWorld, names = now + 12, worldName, {}
+        nextScan, lastWorld, names = now + discoverySeconds, worldName, {}
         local added = {}
         for _,class in ipairs(boxClasses) do
             local found = try(FindAllOf, class) or {}
@@ -397,7 +398,7 @@ do
             once("pack", "Backpack reader active.")
         end
         local worldName = world:GetFullName()
-        if lastWorld ~= worldName or now >= nextScan or nextScan > now + 12 then
+        if lastWorld ~= worldName or now >= nextScan or nextScan > now + discoverySeconds then
             try(discover, worldName, now)
         end
         local boxes, ids = {}, {}

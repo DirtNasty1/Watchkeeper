@@ -6,10 +6,10 @@ function makeLayouts({$,get,icon,notify,render,header,names,redrawMap,hasPins,th
  const grid=LayoutGrid,board=$('#chart'),ocean=$('#ocean'),rail=$('#rail');
  const bar=$('#layoutBar'),picker=$('#layoutPicker'),handles=$('#mapLayoutHandles');
  const labels={gauges:'Speed and heading',locator:'Box locator',map:'World chart',return:'Return to ship',pack:'Backpack',ship:'Ship storage',
-  tanks:'Vessel status',nearby:'Nearby locations',quests:'Active quests',pinned:'Pinned quests',
-  route:'Current course',voyage:'Voyage record'};
- const symbols={gauges:'compass',locator:'focus',return:'boat',pack:'box',ship:'layers',tanks:'battery',nearby:'pin',
-  quests:'flag',pinned:'pin',route:'route',voyage:'book'};
+  tanks:'Vessel status',reserves:'Reserves',nearby:'Nearby locations',quests:'Active quests',pinned:'Pinned quests',
+  route:'Current course',voyage:'Voyage record',humans:'Humans'};
+ const symbols={gauges:'compass',locator:'focus',return:'boat',pack:'box',ship:'layers',tanks:'battery',reserves:'drop',nearby:'pin',
+  quests:'flag',pinned:'pin',route:'route',voyage:'book',humans:'human'};
  // Classic keeps the original Beta 7 preference names.
  const key=mode=>(theme()==='classic'?'layout.v1.':'layout.helm.v1.')+mode;
  const copy=rows=>rows.map(row=>({...row}));
@@ -22,7 +22,7 @@ function makeLayouts({$,get,icon,notify,render,header,names,redrawMap,hasPins,th
  const guide=$('#layoutGuide'),originalPicker=picker.innerHTML;
  const modern=()=>theme()==='helm';
  let libraryTab='available',placing=null;
- const libraryOrder=['gauges','route','locator','ship','pinned','voyage','map','return','nearby','quests','tanks','pack'];
+ const libraryOrder=['gauges','route','locator','ship','pinned','voyage','humans','map','return','nearby','quests','tanks','reserves','pack'];
  // Give the browser a persistent identity for each panel, even as the view
  // switches from a built-in sidebar to a completely different user grid.
  function transition(mode,paint){
@@ -559,6 +559,19 @@ function helmPanelPreview(id){
     return place(0,24+32*i,path(icon,id==='nearby'?mint:gold,2)+
      path('M60 -5h'+[87,64,105][i],ice,4)+path('M60 4h'+[106,83,69][i],dim,3)+
      (id==='nearby'?label(201,5,['197 m','476 m','741 m'][i],12,mint):path('M184 0H217',mint,4)));
+   });
+   case 'reserves':return series(2,i=>{
+    const color=i?mint:gold;
+    return place(0,29+53*i,path(i?'M16 -11H47V11H16ZM51 -4V4M34 -8 27 1H35L30 8':'M32 -17C28 -10 20 -3 20 4A12 12 0 0 0 44 4C44 -3 36 -10 32 -17ZM25 4Q25 10 31 11',color,2.5)+
+     path('M65 -7h53',ice,5)+label(187,-2,i?'18 kWh':'5,640 L',15,color)+
+     path('M65 11h45m11 0h43',dim,3));
+   })+path('M16 56H224',dim,1);
+   case 'humans':return series(3,i=>{
+    const color=[mint,ice,gold][i];
+    return place(48+72*i,56,path('M-15 -37H15L23 -25V25L15 37H-15L-23 25V-25ZM-22 -25H22M-22 25H22M-6 -31H6M-8 31H8',color,2,'#0d2a35')+
+     [path('M0 14V-1Q-14 0-14 -12Q-3 -12 0 -1Q0 -15 14 -15Q13 -2 0 -1',color,2),
+      dot(0,-8,6,color)+path('M-12 13V9C-12 -2 12 -2 12 9V13',color,2),
+      path('M0 -12V3',color,3)+dot(0,12,2,color,color)][i]);
    });
    case 'map':case 'voyage':{
     const map=id==='map',color=map?gold:mint;

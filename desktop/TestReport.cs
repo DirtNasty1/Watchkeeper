@@ -559,7 +559,10 @@ internal static class TestReport {
     }
 
     static void Packaging(ReportSources src,string root) {
-        var draft=new ReportDraft{Kind="bug",Title="Crash in "+root+@"\x",Details="Contact me at someone@example.com.\r\nSteam "+T("{SID}8012345678"),Level=ReportLevel.Standard};
+        // The temporary directory can itself exceed the summary limit.
+        // Keep both redaction checks independent of the build machine's path.
+        var profile=T(@"C:\{USERS}\WK_PrivacyFixture");
+        var draft=new ReportDraft{Kind="bug",Title="Crash in "+profile+@"\x",Details="Contact me at someone@example.com.\r\nSteam "+T("{SID}8012345678")+"\r\nFolder "+root+@"\x",Level=ReportLevel.Standard};
         var now=new DateTime(2026,12,17,22,30,0,DateTimeKind.Utc);
         var p=ReportPackage.Build(draft,src,null,now);
         Check(ReportId.Pattern.IsMatch(p.Id),"package ID");
@@ -578,6 +581,7 @@ internal static class TestReport {
             Check(Sha(Encoding.UTF8.GetBytes(entries[(string)f["name"]]))==(string)f["sha256"],"index hash of "+f["name"]);
         foreach(var pair in entries) {
             Lacks(pair.Value,root,"temporary root in "+pair.Key);
+            Lacks(pair.Value,"WK_PrivacyFixture","profile name in "+pair.Key);
             Lacks(pair.Value,"someone@example.com","e-mail in "+pair.Key);
             Lacks(pair.Value,T("{SID}8012345678"),"Steam ID in "+pair.Key);
             Lacks(pair.Value,"America/Indianapolis","time zone in "+pair.Key);

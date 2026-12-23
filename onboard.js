@@ -128,7 +128,7 @@ function makeOnboard({icon,esc,openDeck}){
   if(!target)return '';
   const [x,y]=xy(target),left=x<210,side=left?-1:1;
   // Keep the tag clear of the midship labels, even at the extremes.
-  const label=String(target.box.name).match(/#-?\d{1,7}$/)?.[0]||'Selected';
+  const label='Selected';
   const tagY=y+(y<274?-34:34);
   const tagX=left?52:368;
   return `<g stroke="#ff990d" stroke-width="2" fill="none" data-ob-detail="">
@@ -216,7 +216,7 @@ function makeOnboard({icon,esc,openDeck}){
  function boxLine(row,mixed){
   const chosen=key(row.id)===selected,id=esc(row.id),name=esc(row.name);
   const item=match(row),capacity=Dashboard.capacity(row.box);
-  const note=[row.box.estimatedAboard?'Est. aboard':'',mixed?(row.live?'Live':'Saved'):'',
+  const note=[row.box.location,row.box.estimatedAboard?'Est. aboard':'',mixed?(row.live?'Live':'Saved'):'',
    item?item.name:capacity.label].filter(Boolean).join(' · ');
   return `<div class="obBox" data-selected="${chosen}">
     <button data-ob-box="${id}" data-box="${id}" aria-pressed="${chosen}" title="Select ${name} on deck">${item?ItemIcons.render(item.name):icon('box')}

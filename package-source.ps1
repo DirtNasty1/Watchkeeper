@@ -24,7 +24,7 @@ $sourceFiles = @(
     'app.js','chart.js','helm.js','dashboard.js','cargo.js','ports.js','style.css','cargo.css','deck.js','deck.css',
     'layout-grid.js','layout.js','layout.css','layout-panels.css','test-layout-grid.cjs',
     'index.html','mark.svg','ship.svg','server.cjs','save.cjs','Start Watchkeeper.cmd',
-    'bridge.lua','boat.lua','quests.lua','inventory.lua','build-bridge.cjs','test-runner-vehicle.lua','test-ship-storage.lua',
+    'bridge.lua','boat.lua','quests.lua','inventory.lua','reserves.lua','test-live-reserves.lua','build-bridge.cjs','test-runner-vehicle.lua','test-ship-storage.lua',
     'test-app.cjs','test-cargo.cjs','test-deck.cjs','test-chart.cjs','test-dashboard.cjs',
     'test-helm.cjs','test-save.cjs','test-server.cjs','test-runner.cjs',
     'desktop/Watchkeeper.cs','desktop/WindowTitleBar.cs','desktop/ReleaseFeed.cs','desktop/build.ps1',

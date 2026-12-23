@@ -84,6 +84,13 @@ internal static class TestInstall {
         var result=UpdateInstall.Run(version,()=>{asked=true;return true;}).GetAwaiter().GetResult();
         Check(result=="invalid" && !asked,"Installation without an update check.");
         const string issue="https://github.com/DirtNasty1/Watchkeeper/issues/new";
+        const string invite="https://discord.gg/uJx9XTatUU";
+        Check(ReleaseFeed.CanOpen(invite) && !ReleaseFeed.PermittedPage(invite,repo) &&
+              !ReleaseFeed.FeedbackPage(invite),"Discord invite blocked or misclassified.");
+        foreach(string bad in new[]{invite+"/",invite+"?redirect=example",invite+"#fragment",invite+"\n",
+                 invite.ToLowerInvariant(),invite.Replace("https:","http:"),invite.Replace("discord.gg","discord.gg.invalid"),
+                 "https://discord.gg/OtherInvite","discord://invite/uJx9XTatUU","https://discord.gg@evil.invalid/uJx9XTatUU"})
+            Check(!ReleaseFeed.CanOpen(bad),"Unapproved Discord destination.");
         string bug=issue+"?title=%5BBug%5D%20A%26B&body=Test%0A%0AWatchkeeper%20v0.1.0-beta.2";
         Check(ReleaseFeed.CanOpen(issue) && ReleaseFeed.CanOpen(bug) &&
             ReleaseFeed.CanOpen(bug.Replace("Bug","Suggestion")),"Feedback review link blocked.");

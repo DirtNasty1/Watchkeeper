@@ -1,5 +1,17 @@
 # Publishing a Watchkeeper update
 
+## Beta 12 preflight
+
+Before packaging for distribution, confirm that the approved integration includes the Beta 11.1 tag `v0.1.0-beta.11.1` at `93fbbe4` and preserves text-only suggestions, bug-report consent and the corresponding relay and privacy changes. Check the resolved package versions, update paths from both Beta 11 and Beta 11.1, and the three Beta 12 patch notes. Repeat the full test suite and independent review on that combined tree.
+
+Test a saved box course across manual and automatic saves of one world. Repeat while away from the ship with only the backpack in range. Check storage after a missing inventory sample and a change of session. Save creation time is supporting evidence only. The live feed does not supply it. Test a different world with the same slot number and confirm no wrong-world courses or combined totals. Use offline fixtures for corrupt save scenarios.
+
+Check Reserves inside Vessel status and as a separate panel in both themes. Change a filter in one view and confirm the other matches. Reopen the app and verify the expansion setting. Compare each built-in reading and attached tank or battery with a fresh save. Move a portable unit from a deck platform to shore and save again. Confirm only that unit drops out. Check explicit zeroes, warnings for missing amounts and a second world. With a fresh, matched live scan, verify attached modules replace saved extras. Built-ins use saved values to avoid double counting. Check fallback on disconnect and exclude zero-position build previews from storage totals. Keep live alerts independent.
+
+Personal pins use persistent IDs in the local logbook. On first load the app moves legacy notes, marks and the selected pin course to their new keys together. Verify an upgrade with a saved pin as the destination. Give a second pin the same name, check both by grid and delete the inactive pin. Reopen in the other theme and confirm the remaining note and course.
+
+Verify the approved Watchkeeper Discord invite in Setup and both dashboard themes. Check that no link opens during installation or startup. Recheck growth progress and remaining time against an in-game paused reading. Treat saved estimates as snapshots. Check that completed pods drop all progress and processing details. Keep the Nexus package on its own distribution branch.
+
 Copy the exact tested release link from [Watchkeeper releases](https://github.com/DirtNasty1/Watchkeeper/releases) for Discord. A public release is visible to everyone, even if the link only goes to two testers. The `/latest` shortcut skips prereleases. A draft stays hidden from players.
 
 ## Set up GitHub for the first time

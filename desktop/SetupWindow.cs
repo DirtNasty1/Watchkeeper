@@ -24,6 +24,7 @@ internal sealed class SetupWindow : Window {
     readonly Button skipLoader = ActionButton("Continue without UE4SS");
     readonly Button chooseGame = ActionButton("Choose game file");
     readonly Button primary = ActionButton("", true), cancel = ActionButton("Cancel");
+    readonly Button discord;
     readonly ProgressBar progress = new ProgressBar { Height=4, Foreground=Orange, Background=Line };
     string bin, offeredBin;
     bool busy, done;
@@ -70,7 +71,17 @@ internal sealed class SetupWindow : Window {
         DockPanel.SetDock(header,Dock.Top);
         shell.Children.Add(header);
 
-        var buttons = new WrapPanel { HorizontalAlignment=HorizontalAlignment.Right, Margin=new Thickness(16,10,24,15) };
+        var actions = new DockPanel { Margin=new Thickness(26,10,20,15) };
+        if(!uninstall) {
+            discord=DiscordButton();
+            DockPanel.SetDock(discord,Dock.Left);
+            actions.Children.Add(discord);
+            // The completion action is wider than Install. On narrow
+            // windows give the invitation its own row so both stay usable.
+            actions.SizeChanged += (s,e) => DockPanel.SetDock(discord,
+                e.NewSize.Width < 380 ? Dock.Top : Dock.Left);
+        }
+        var buttons = new WrapPanel { HorizontalAlignment=HorizontalAlignment.Right, VerticalAlignment=VerticalAlignment.Center };
         cancel.IsCancel=true;
         cancel.Click += (s,e) => Close();
         primary.IsDefault=true;
@@ -78,8 +89,9 @@ internal sealed class SetupWindow : Window {
         primary.Click += (s,e) => { if(done)Launch(); else Apply(); };
         buttons.Children.Add(cancel);
         buttons.Children.Add(primary);
-        DockPanel.SetDock(buttons,Dock.Bottom);
-        shell.Children.Add(buttons);
+        actions.Children.Add(buttons);
+        DockPanel.SetDock(actions,Dock.Bottom);
+        shell.Children.Add(actions);
         progress.Visibility=Visibility.Collapsed;
         DockPanel.SetDock(progress,Dock.Bottom);
         shell.Children.Add(progress);
@@ -205,6 +217,7 @@ internal sealed class SetupWindow : Window {
         busy=true;
         Alert(null);
         primary.IsEnabled=cancel.IsEnabled=setup.IsEnabled=runtime.IsEnabled=false;
+        if(discord!=null)discord.IsEnabled=false;
         primary.Content=uninstall ? "Uninstalling..." : "Installing...";
         progress.IsIndeterminate=true;
         progress.Visibility=Visibility.Visible;
@@ -229,6 +242,7 @@ internal sealed class SetupWindow : Window {
             progress.IsIndeterminate=false;
             progress.Visibility=Visibility.Collapsed;
             primary.IsEnabled=cancel.IsEnabled=setup.IsEnabled=runtime.IsEnabled=true;
+            if(discord!=null)discord.IsEnabled=true;
             busy=false;
             if(done)cancel.Focus();
             else if(!uninstall)RefreshMods();
@@ -244,6 +258,31 @@ internal sealed class SetupWindow : Window {
         bool show=!String.IsNullOrWhiteSpace(message);
         notice.Visibility=show ? Visibility.Visible : Visibility.Collapsed;
         if(show)Dispatcher.InvokeAsync(() => notice.BringIntoView());
+    }
+    Button DiscordButton() {
+        const string label="Join Discord";
+        var button=LinkButton(label,ReleaseFeed.DiscordInvite);
+        button.ToolTip="Open the Watchkeeper Discord invitation in your browser";
+        AutomationProperties.SetName(button,label);
+        AutomationProperties.SetHelpText(button,(string)button.ToolTip);
+        button.Margin=new Thickness(0,8,12,0);
+        button.VerticalAlignment=VerticalAlignment.Center;
+        button.Background=Navy;
+        button.Padding=new Thickness(0);
+        var row=new StackPanel { Orientation=Orientation.Horizontal, VerticalAlignment=VerticalAlignment.Center };
+        var mark=Geometry.Parse("M4 4 Q6 2.6 9 2.2 L10 4 Q12 3.7 14 4 L15 2.2 Q18 2.6 20 4 Q23.5 9.8 23 16 Q21 18 17 19 L15.5 16.8 L18 15.5 Q12 18.3 6 15.5 L8.5 16.8 L7 19 Q3 18 1 16 Q.5 9.8 4 4 Z M6.5 11 A2 2.4 0 1 1 10.5 11 A2 2.4 0 1 1 6.5 11 Z M13.5 11 A2 2.4 0 1 1 17.5 11 A2 2.4 0 1 1 13.5 11 Z");
+        row.Children.Add(new Image { Width=25, Source=new DrawingImage(new GeometryDrawing(Brushes.White,null,mark)), Margin=new Thickness(0,0,9,0) });
+        row.Children.Add(new TextBlock { Text=label, FontSize=16, FontWeight=FontWeights.SemiBold, Foreground=Brushes.White });
+        var blue=Ink(88,101,242);
+        var hover=Ink(71,83,205);
+        var face=new Border { Background=blue, Child=row, Padding=new Thickness(15,9,15,9),
+            CornerRadius=new CornerRadius(5), BorderThickness=new Thickness(2), BorderBrush=Brushes.Transparent };
+        button.Content=face;
+        button.MouseEnter+=(s,e)=>face.Background=hover;
+        button.MouseLeave+=(s,e)=>face.Background=blue;
+        button.IsKeyboardFocusedChanged+=(s,e)=>face.BorderBrush=button.IsKeyboardFocused ? Brushes.White : Brushes.Transparent;
+        button.IsEnabledChanged+=(s,e)=>button.Opacity=button.IsEnabled ? 1.0 : 0.6;
+        return button;
     }
     Button LinkButton(string label,string url) {
         var button=ActionButton(label);

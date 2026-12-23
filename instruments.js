@@ -181,11 +181,11 @@ function makeInstruments({icon,esc,lengthText,degrees}){
    }
    if(r.arrived)detail=lengthText(r.meters);
   }
-  const name=esc(target?.name);
+  const name=esc(target?.name),key=esc(Helm.placeKey(target));
   return `<div class="wkCourseHead"><span class="wkLegend">Course</span>
    ${away?`<span class="wkAway">${icon('warn')}Moving away</span>`:''}
-   ${target?`<button data-track="${name}" title="Clear route">Clear ${icon('close')}</button>`:''}</div>
-   <button class="wkCourseBody" ${target?`data-place="${name}" title="${name}"`:'data-action="chooseCourse"'}>
+   ${target?`<button data-track="${key}" title="Clear route">Clear ${icon('close')}</button>`:''}</div>
+   <button class="wkCourseBody" ${target?`data-place="${key}" title="${name}"`:'data-action="chooseCourse"'}>
     <span class="wkCommand">
      <span class="wkSign">${sign}</span>
      <span class="wkInstruction">
@@ -273,7 +273,18 @@ function makeInstruments({icon,esc,lengthText,degrees}){
   <g fill="#87dee5"><circle cx="245" cy="5" r="2"/><circle cx="69" cy="95" r="1.4"/><circle cx="289" cy="94" r="1.4"/><circle cx="340" cy="90" r="1.4"/></g>
  </svg>`;
  const amountFormat=[1,2].map(digits=>new Intl.NumberFormat('en-US',{minimumFractionDigits:digits,maximumFractionDigits:digits}));
- function levels({data,live,limits={}}){
+ function vesselHeader(label,reserves,classic=false){
+  return `<div class="wkTankHead${classic?' tankhead':''}">
+   <div class="wkVesselTabs" role="group" aria-label="Vessel status">
+    <button data-action="vesselGauges" aria-pressed="${!reserves}">Vessel</button>
+    <button data-action="vesselReserves" aria-pressed="${reserves}">Reserves</button>
+   </div>
+   ${reserves?'':`<span class="wkTankSource${label==='Live'?' wkLive':''}">${label}</span>`}
+   <button class="wkAlertSwitch" data-action="alerts" aria-label="Alerts" title="Set low resource alerts">${icon('bell')}<span>Alerts</span></button>
+  </div>`;
+ }
+ function levels({data,live,limits={},stored=''}){
+  if(stored)return vesselHeader('',true)+stored;
   const t=Helm.tanks(data,live);
   const fresh=+t.diesel.fresh + +t.battery.fresh;
   const any=t.diesel.val!=null||t.battery.val!=null;
@@ -293,8 +304,7 @@ function makeInstruments({icon,esc,lengthText,degrees}){
       `<span class="wkAmount">${actual}</span><b>${Math.round(pct)}%</b><span class="wkBar" role="meter" aria-label="${title}" aria-valuenow="${Math.round(pct)}" aria-valuetext="${tooltip}"><span style="width:${pct}%"></span></span>`}
    </div>${low?`<button class="wkLowLink" data-action="${diesel?'fuel':'alerts'}">${icon('warn')}${fresh?'':'Last save · '}Low ${title.toLowerCase()}<b>${diesel?'Find fuel':'Alerts'}</b>${icon('arrow')}</button>`:''}`;
   }
-  return `<div class="wkTankHead"><h2>Vessel status</h2><span class="${fresh===2?'wkLive':''}">${label}</span>
-   <button data-action="alerts" title="Set low resource alerts">${icon('bell')}Alerts</button></div>
+  return `${vesselHeader(label,false)}
    ${hull}
    ${row('diesel','Diesel','drop','L',1)}
    ${row('battery','Battery','battery','kWh',1000)}
@@ -307,13 +317,15 @@ function makeInstruments({icon,esc,lengthText,degrees}){
  function refresh(id,render,s){
   const box=document.querySelector('#'+id);
   if(!box)return;
-  const html=render(s);
+  paint(box,render(s));
+ }
+ function paint(box,html){
   // A reading may arrive between pointerdown and click. Leave the original
   // button mounted until the next sample so the click reaches its handler.
   if(box._instrument===html||box.querySelector('button:active'))return;
   // Preserve a focused action when distance, ETA or resource values change.
   const focus=box.querySelector('button:focus');
-  const attr=focus&&['data-action','data-track','data-place'].find(a=>focus.hasAttribute(a));
+  const attr=focus&&['data-reserve-key','data-action','data-track','data-place'].find(a=>focus.hasAttribute(a));
   box.innerHTML=html;box._instrument=html;
   if(attr){
    const next=[...box.querySelectorAll('button')].find(b=>b.getAttribute(attr)===focus.getAttribute(attr));
@@ -327,5 +339,5 @@ function makeInstruments({icon,esc,lengthText,degrees}){
   refresh('wkHome',shipLocation,s);
   refresh('tanks',levels,s);
  }
- return {gauges,course,home,tanks,update};
+ return {gauges,course,home,tanks,update,vesselHeader,paint};
 }

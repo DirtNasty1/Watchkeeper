@@ -66,7 +66,10 @@ function getFiles(root) {
   if (!fs.existsSync(root)) return [];
   if (fs.statSync(root).isFile()) return [root];
   return fs.readdirSync(root, {recursive: true, withFileTypes: true})
-    .filter(entry => entry.isFile() && /(?:^|_)(AutoSave_)?\d+\.sav$/i.test(entry.name))
+    // Timestamped account backups also end in digits but are a different
+    // archive class. Keep explicit file arguments strict for negative tests.
+    .filter(entry => entry.isFile() && !/^Account_/i.test(entry.name) &&
+      /(?:^|_)(AutoSave_)?\d+\.sav$/i.test(entry.name))
     .map(entry => path.join(entry.parentPath || entry.path, entry.name)).sort();
 }
 async function checkReal(file, index) {

@@ -329,22 +329,24 @@ function makeChart(actions){
   const shipOffset=classic?30:39;
   if(returning&&reserve(boatPt[0],boatPt[1]+shipOffset,42,18))
    txt('Ship',boatPt[0],boatPt[1]+shipOffset,14,'#f6fdff','center',true,'"Segoe UI",sans-serif');
+  const targetKey=Helm.placeKey(target);
   ports.forEach((p,i)=>{
    if((p.y<-500)!==north)return;
    let [x,y]=project(p.x,p.y);
    if(x<0||x>W||y<0||y>H)return;
-   const quest=active.has(p.name)&&options.quests;
-   const focus=selected===p.name||target?.name===p.name;
-   if(!focus&&!quest&&(hide.has(p.cat)||(!options.cleared&&marks[p.name]?.cleared)))return;
+   const key=Helm.placeKey(p),mark=marks[key];
+   const quest=active.has(key)&&options.quests;
+   const tracked=targetKey===key,focus=selected===key||tracked,hovered=hover===key;
+   if(!focus&&!quest&&(hide.has(p.cat)||(!options.cleared&&mark?.cleared)))return;
    const large=focus||quest||p.cat==='Pin'||['Facility','Fuel','Beacon','Dock','Settlement'].includes(p.cat);
-   const priority=(focus?300:0)+(quest?200:0)+(p.cat==='Pin'?155:0)+(large?100:0)+(i<12?20:0)+(hover===p.name?350:0);
-   items.push({x,y,p,i,quest,focus,large,priority});
+   const priority=(focus?300:0)+(quest?200:0)+(p.cat==='Pin'?155:0)+(large?100:0)+(i<12?20:0)+(hovered?350:0);
+   items.push({x,y,p,i,quest,focus,large,priority,mark,tracked,hovered});
   });
   items.sort((a,b)=>b.priority-a.priority);
   const shown=[];
   for(const v of items){
-   let {p,x,y,quest,focus,large}=v;
-   const big=(large&&zoom>=4.2)||focus||quest||hover===p.name||zoom>21;
+   let {p,x,y,quest,focus,large,tracked,hovered,mark}=v;
+   const big=(large&&zoom>=4.2)||focus||quest||hovered||zoom>21;
    const r=big?(classic?(focus?14:11):(focus?18:12)):zoom>5?4:3;
    let shifted=false;
    if(pp&&Math.hypot(pp[0]-x,pp[1]-y)<r+16){
@@ -357,9 +359,9 @@ function makeChart(actions){
     if((focus||quest||zoom>12)){x=near.x+near.r+r+4;shifted=true}else continue;
    }
    if(shifted)line(v.x,v.y,x,y,'#9ac3ca99');
-   const color=focus||quest?skin.accent:marks[p.name]?.cleared?'#7ca69e':p.color;
-   const discovered=!!(p.discovered||marks[p.name]?.visited)&&!marks[p.name]?.cleared;
-   const o={x,y,r,p,big,color,quest,focus,discovered};
+   const color=focus||quest?skin.accent:mark?.cleared?'#7ca69e':p.color;
+   const discovered=!!(p.discovered||mark?.visited)&&!mark?.cleared;
+   const o={x,y,r,p,big,color,quest,focus,discovered,tracked,hovered,mark};
    const diameter=focus&&!classic?60:r*2+3;
    shown.push(o);reserve(x,y,diameter,diameter,true);
    obstacles?.push(box(x,y,diameter,diameter));
@@ -367,15 +369,15 @@ function makeChart(actions){
   }
   const tipPoint=projectHeading&&headingRay(pp,end,obstacles);
   if(tipPoint)reserve(...tipPoint,20,20,true);
-  for(const {x,y,p,r,color,big,focus,quest,discovered} of shown.slice().reverse()){
-   if(focus&&!classic&&p.name===target?.name)reticle(x,y,r);
-   else if(focus||quest||hover===p.name)dot(x,y,r+5,color+(classic?'8a':'99'),color+(classic?'14':'22'));
+  for(const {x,y,p,r,color,big,focus,quest,discovered,tracked,hovered,mark} of shown.slice().reverse()){
+   if(tracked&&!classic)reticle(x,y,r);
+   else if(focus||quest||hovered)dot(x,y,r+5,color+(classic?'8a':'99'),color+(classic?'14':'22'));
    if(big){
     const highlighted=focus&&!classic;
     dot(x,y,r,highlighted?'#ffd88a':color,highlighted?'#ff9e11':focus||quest?'#382d21':'#0c202b',1.55);
     ctx.save();ctx.translate(x,y);if(highlighted)ctx.scale(1.5,1.5);
     ctx.strokeStyle=highlighted?'#071b25':color;ctx.lineJoin='round';ctx.lineCap='round';ctx.lineWidth=1.45;
-    ctx.stroke(marks[p.name]?.cleared?checkMark:paths[p.cat]||paths.Facility);ctx.restore();
+    ctx.stroke(mark?.cleared?checkMark:paths[p.cat]||paths.Facility);ctx.restore();
     if(discovered){
      ctx.save();ctx.translate(x+r*.77,y-r*.77);
      dot(0,0,5.4,'#08232c','#73f7d7',1.3);ctx.scale(.57,.57);
@@ -384,9 +386,9 @@ function makeChart(actions){
    }else dot(x,y,r,discovered?'#73f7d7':'#0b2029',color,1.3);
    hits.push({x,y,r:r+5,p})
   }
-  for(const {x,y,p,r,color,quest,focus} of labels){
+  for(const {x,y,p,r,color,quest,focus,tracked} of labels){
    const badge=focus&&!classic;
-   const name=badge?p.name:p.name.replace('Navigation Beacon','Beacon').replace('Refuel Outpost','Refuel').replace('The Last Listener Station','Last Listener').replace('Central Warehouse Alpha','Warehouse Alpha').replace('Sanctuary Dock','Dock');
+   const name=badge||p.cat==='Pin'?p.name:p.name.replace('Navigation Beacon','Beacon').replace('Refuel Outpost','Refuel').replace('The Last Listener Station','Last Listener').replace('Central Warehouse Alpha','Warehouse Alpha').replace('Sanctuary Dock','Dock');
    const size=classic?(focus||quest?13:12):(W>800?14:13)+(focus?2:0),ff='"Segoe UI",Arial,sans-serif';
    ctx.font=size+'px '+ff;const w=ctx.measureText(name).width+(badge?35:10),h=badge?28:classic?18:20;
    const radius=badge?32:r,offset=radius+h/2+5;
@@ -408,7 +410,7 @@ function makeChart(actions){
     if(badge){
      ctx.beginPath();ctx.moveTo(a-w/2,b);ctx.lineTo(a-w/2+9,b-h/2);ctx.lineTo(a+w/2-9,b-h/2);
      ctx.lineTo(a+w/2,b);ctx.lineTo(a+w/2-9,b+h/2);ctx.lineTo(a-w/2+9,b+h/2);ctx.lineTo(a-w/2,b);
-     ctx.fillStyle='#071824f5';ctx.fill();ctx.strokeStyle=p.name===target?.name?skin.guide:'#b5d4db';ctx.lineWidth=1.4;ctx.stroke();
+     ctx.fillStyle='#071824f5';ctx.fill();ctx.strokeStyle=tracked?skin.guide:'#b5d4db';ctx.lineWidth=1.4;ctx.stroke();
     }
     txt(name,a,b,size,!badge&&(quest||focus)?color:skin.text,'center',!badge,ff);
     hits.push({x:a,y:b,w,h,p});break;
@@ -484,7 +486,8 @@ function makeChart(actions){
    if(Math.hypot(x-drag.x,y-drag.y)>4||drag.moved){const d=shift(x-drag.x,y-drag.y);drag.moved=true;following=false;cx=drag.cx-d.x;cy=drag.cy-d.y;canvas.style.cursor='grabbing';draw()}return;
   }
   const hit=pick(x,y);
-  if(hover!==hit?.name){hover=hit?.name;draw()}
+  const key=Helm.placeKey(hit);
+  if(hover!==key){hover=key;draw()}
   canvas.style.cursor=actions.pinning()?'crosshair':hit?'pointer':'grab';
   tip.hidden=!hit;if(!hit)return;
   tip.textContent=hit.name;

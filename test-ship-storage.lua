@@ -136,4 +136,8 @@ assert(ids[bottom].aboard and ids[baseId] and not ids.BP_Inventory_PlayerBox_Lar
 assert(ids[center].parentBox==bottom and ids[center].items[1].count==3 and ids[midId])
 assert(ids[upper].aboard and ids[upper].parentBox==center and ids[topId])
 assert(ids["BP_Inventory_PlayerBox_C-"..limit], "Retain all digits without converting to a number")
+local newBox=add("",49002,ship)
+local newId="BP_Inventory_PlayerBox_C49002"
+assert(not index(reader(nil,ship,world,ship,36))[newId], "Do not scan every inventory tick")
+assert(index(reader(nil,ship,world,ship,38))[newId].aboard, "Discover deck box after four seconds")
 print("Ship storage fixtures passed")

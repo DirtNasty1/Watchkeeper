@@ -45,7 +45,11 @@ internal static class ReleaseFeed {
         return Regex.IsMatch(address.Substring(form.Length),
             @"\A\?title=%5B(?:Bug|Suggestion)%5D%20(?:[A-Za-z0-9._~-]|%[a-fA-F0-9]{2})+&body=(?:[A-Za-z0-9._~-]|%[a-fA-F0-9]{2})+\z");
     }
-    internal static bool CanOpen(string address){return FeedbackPage(address) || PermittedPage(address,checkedRepo);}
+    // Setup and the viewer open only this fixed invite. Never allow an arbitrary Discord URL.
+    internal const string DiscordInvite="https://discord.gg/uJx9XTatUU";
+    internal static bool CanOpen(string address){
+        return address==DiscordInvite || FeedbackPage(address) || PermittedPage(address,checkedRepo);
+    }
     internal static async Task<string> Check(string repo) {
         if(!Valid(repo))return "{\"error\":\"invalid\"}";
         if(Interlocked.Exchange(ref busy,1)!=0)return "{\"error\":\"busy\"}";
