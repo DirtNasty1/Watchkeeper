@@ -528,7 +528,48 @@ async function launchGame(){
  }catch{toast('Could not confirm launch. Check Steam before trying again.')}
  finally{launching=false;showLauncher()}
 }
+function updateWheelClock(){
+ const time=!offline&&freshPose(live)&&useLive()?live.gameTime:null;
+ const valid=typeof time==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time);
+ const el=$('#wheelClock'),digits=$('#wheelDigits');
+ el.hidden=!valid;
+ if(digits.textContent!==(valid?time:'')){
+  digits.textContent=valid?time:'';
+  digits.ariaLabel=valid?'In-game time '+time:'In-game time';
+ }
+ // UE's light vectors point down when above the horizon. Scale their
+ // vertical components to the peaks measured in Voyage build 656598.
+ const minutes=valid?Number(time.slice(0,2))*60+Number(time.slice(3)):0;
+ function place(id,z,peak,setting){
+  const orb=$(id);
+  const visible=valid&&Number.isFinite(z)&&z>=-1&&z<=0;
+  orb.style.display=visible?'':'none';
+  if(!visible)return null;
+  const elevation=Math.asin(Math.min(1,-z/peak));
+  const angle=setting?Math.PI-elevation:elevation;
+  const x=57-46*Math.cos(angle),y=36-26*Math.sin(angle);
+  orb.style.transform='translate('+x+'px,'+y+'px)';
+  return angle;
+ }
+ // Clock time only resolves which side of the arc is rising or setting.
+ const sun=place('#wheelSun',live?.sunZ,0.819152,minutes>=840);
+ const moon=place('#wheelMoon',live?.moonZ,0.831678,minutes>=120&&minutes<840);
+ const phase=sun!==null?'day':moon!==null?'night':'unknown';
+ el.dataset.sky=phase;
+ el.title='Live in-game time'+(sun!==null&&moon!==null?' · Sun and moon above the horizon':phase==='day'?' · Sun above the horizon':phase==='night'?' · Moon above the horizon':'');
+ const angle=sun??moon??0;
+ const trail=$('#wheelTrail');
+ const length=a=>Math.hypot(46*Math.sin(a),26*Math.cos(a));
+ let partial=0,total=0;
+ for(let i=0;i<32;i++){
+  const f=(i+.5)/32;
+  partial+=length(angle*f)*angle;
+  total+=length(Math.PI*f)*Math.PI;
+ }
+ trail.style.strokeDashoffset=String(100*(1-partial/total));
+}
 function status(){
+ updateWheelClock();
  document.body.classList.toggle('live',!!live);
  $('#source').textContent=offline?'Offline':live?'Live position':problem?'Check save':slot?'Save · '+slot.label:state?'No save':'Connecting';
  $('#status').innerHTML=offline?icon('warn')+' Sync stopped · Reopen the launcher':

@@ -107,6 +107,9 @@ internal static class Voyage
         public string session {get;set;}
         public object vessel {get;set;}
         public object quests {get;set;}
+        public object sunZ {get;set;}
+        public object moonZ {get;set;}
+        public object gameTime {get;set;}
     }
     // State and live requests both run on the WebView dispatcher. Share the
     // latest successful read and keep the last sequence even on the title screen.

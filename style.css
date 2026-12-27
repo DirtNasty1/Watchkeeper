@@ -551,3 +551,48 @@ button.wkStoredRow:hover{background:#7bbecc18}
 }
 @media(max-width:400px){.wkPod[data-stage=growing] .wkPodArt{display:none}}
 /* End saved humans */
+
+
+/* The dial leads the right-hand controls. Keep the compass on the left. */
+/* Keep the wordmark beside the compass on portrait displays. */
+@media(min-width:960px){
+ body header:has(#wheelClock):has(#sync) .brand>div{display:block;white-space:nowrap}
+}
+@media(max-width:1400px){
+ body header:has(#wheelClock) nav button{padding-inline:7px}
+ body header:has(#wheelClock) #launchGame{min-width:34px;padding-inline:8px}
+ body header:has(#wheelClock) #launchLabel{display:none}
+ body header:has(#wheelClock) #launchGame svg{display:block}
+}
+@media(max-width:1050px){
+ body header:has(#wheelClock) nav svg{display:none}
+}
+@media(max-width:1100px){
+ body header:has(#wheelClock) .brand{gap:6px;font-size:16px;letter-spacing:1.6px}
+ body header:has(#wheelClock) .brand small{font-size:9px;letter-spacing:2px}
+}
+#wheelClock{--skyBase:#0a1720;position:relative;flex:none;width:112px;aspect-ratio:114/52;letter-spacing:normal;color:#ffc269}
+[data-theme=helm] #wheelClock{--skyBase:#061b24}
+#wheelClock:not([hidden]){display:block}
+#wheelClock[data-sky=night]{color:#aaceff}
+#wheelClock[data-sky=unknown] svg{visibility:hidden}
+#wheelClock svg{display:block;width:100%;height:100%;position:absolute;inset:0}
+#wheelDigits{position:absolute;inset:42% 0 0;text-align:center;color:#f3f8f9;font:650 19px/1.25 var(--mono);font-variant-numeric:tabular-nums;letter-spacing:.025em}
+@media(max-width:1250px){
+ #wheelClock{width:96px;margin-right:4px}
+ #wheelDigits{font-size:16px}
+ header:has(#wheelClock:not([hidden])) #source{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+}
+@media(max-width:1080px){
+ body header:has(#wheelClock:not([hidden])) .brand>img{width:36px;height:36px}
+}
+@media(max-width:920px){
+ body header:has(#wheelClock):has(#sync) .brand{display:flex}
+ body header:has(#wheelClock) .brand>img{width:30px;height:30px}
+ #wheelClock{width:82px}
+ #wheelDigits{font-size:14px}
+ body header:has(#wheelClock) nav button{padding-inline:5px}
+}
+@media(max-width:800px){
+ body header:has(#wheelClock){gap:4px;padding-inline:6px}
+}

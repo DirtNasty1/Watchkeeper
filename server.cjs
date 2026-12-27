@@ -83,6 +83,10 @@ function readFeed(file,now){
  // Keep a sequence watermark even for an idle pawn on the title screen.
  const idle=!boat&&!runner&&player.x===0&&player.y===0&&player.z===0&&player.yaw===0;
  const value=idle?null:{at,player,boat,runner,vessel:raw.vessel??null,quests:raw.quests??null,session};
+ if(value&&typeof raw.gameTime==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(raw.gameTime)){
+   value.gameTime=raw.gameTime;
+   for(const key of ['sunZ','moonZ'])if(Number.isFinite(raw[key])&&Math.abs(raw[key])<=1)value[key]=raw[key];
+  }
  if(value&&seq!=null)value.seq=seq;
  latest={file,stamp,sourceAt,seq,at,session,value};
 }

@@ -1463,6 +1463,45 @@ async function checkHumans(){
   console.log('Independent Humans tab, Logbook filters, saved readings, partial records and save changes passed in both themes.');
 }
 
+async function checkWheelClock(){
+ for(const theme of ['helm','classic']){
+  memory.clear();memory.set('wk1.theme',JSON.stringify(theme));
+  state.live=null;launch();await settle();
+  assert.equal($('#wheelClock').hidden,true);
+  for(const time of ['08:32','09:33','23:59','00:00','24:00','09:60','x',null,'10:48']){
+   clock+=1000;state.live={...tick(),gameTime:time};await periodic();
+   const ok=['08:32','09:33','23:59','00:00','10:48'].includes(time);
+   assert.equal($('#wheelClock').hidden,!ok);
+   assert.equal($('#wheelDigits').textContent,ok?time:'');
+  }
+  for(const [gameTime,sunZ,moonZ,day,night] of [
+   ['04:59',.010095,-.050035,false,true],['05:02',-.006238,-.033744,true,true],
+   ['05:17',-.041564,.001565,true,false],['14:00',-.819152,.80532,true,false],
+   ['22:45',-.038,-.001,true,true],['23:01',.003,-.043,false,true],
+   ['00:00',.5,-.5,false,true],['02:00',.819,-.831678,false,true],
+   ['02:00',null,2,false,false],['02:00','-1',undefined,false,false]]){
+   clock+=1000;state.live={...tick(),gameTime,sunZ,moonZ};await periodic();
+   assert.equal($('#wheelClock').dataset.sky,day?'day':night?'night':'unknown');
+   assert.equal($('#wheelSun').style.display,day?'':'none');
+   assert.equal($('#wheelMoon').style.display,night?'':'none');
+   if(day&&night){
+    const x=id=>parseFloat($(id).style.transform.slice(10));
+    assert.ok(gameTime==='05:02'?x('#wheelSun')<x('#wheelMoon'):x('#wheelSun')>x('#wheelMoon'));
+   }
+   if(gameTime==='14:00'||moonZ===-.831678)assert.ok(Math.abs(Number($('#wheelTrail').style.strokeDashoffset)-50)<1);
+  }
+  state.live=null;clock+=7000;await periodic();
+  assert.equal($('#wheelClock').hidden,true);
+ }
+ memory.clear();
+ for(const [key,val] of [['slot','manual'],['paused',true]]){
+  memory.clear();memory.set('wk1.'+key,JSON.stringify(val));
+  clock+=1000;state.live={...tick(),gameTime:'10:55'};launch();await settle();
+  assert.equal($('#wheelClock').hidden,true);
+ }
+ memory.clear();state.live=null;
+ console.log('Wheelhouse clock tests passed');
+}
 async function main(){
   await checkPersonalPins();
   await checkLatestChanges();
@@ -1687,6 +1726,7 @@ async function main(){
   click({action:'close'});await periodic();await settle();
   assert.deepEqual(updateRequests,['/api/update-info','/api/updates?repo='+repo]);
   console.log('Desktop opens patch notes once and keeps the update available after Later.');
+  await checkWheelClock();
   console.log('App integration passed for custom layouts, view transitions, automatic dashboard views, inventory changes, navigation, subsecond turns, live and saved readings, quest pins, settings, storage chart links, history and disconnects.');
 }
 main().catch(error=>{console.error(error);process.exitCode=1});

@@ -152,3 +152,9 @@ test('Only the configured release page is exposed and notes stay bounded plain t
  assert.ok(result.notes.length<=4000);
  assert.doesNotMatch(result.notes,/[<>\x00\r\u202e]/);
 });
+
+test('Beta 12 sees Beta 13 only after publication',()=>{
+ const old=release('v0.1.0-beta.12'),clock=release('v0.1.0-beta.13');
+ assert.equal(github([old,{...clock,draft:true}],repo).version,'0.1.0-beta.12');
+ assert.equal(github([old,clock],repo).version,'0.1.0-beta.13');
+});

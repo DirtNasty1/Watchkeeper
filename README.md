@@ -81,6 +81,9 @@ This works with both save data and live tracking. The keyboard shortcut requires
 
 ## Add live tracking
 
+**Live clock.** Follow the latest save with live game data enabled. The header shows 24-hour sky time, even away from the wheelhouse. The dial uses separate sun and moon directions for height and the time of day to distinguish rising from setting. It hides unavailable readings.
+
+
 Back up any existing saves before using mods. You can run Setup again later to add these options.
 
 1. Choose **Live tracking** to follow your current game. Choose **Open Watchkeeper with the game** if you want it to launch when you play.

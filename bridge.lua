@@ -127,6 +127,31 @@ local function named(full)
     local ok, obj = pcall(StaticFindObject, path)
     if ok and valid(obj) and obj:GetFullName() == full then return obj end
 end
+-- Only cache serialized values between slow ticks. The helm widget can freeze.
+local skyJson
+local function skyFrame(worldName)
+    local skies=FindAllOf("Ultra_Dynamic_Sky_Voyage_C") or {}
+    if #skies>12 then return end
+    local sky
+    for _,candidate in ipairs(skies) do
+        if valid(candidate) and candidate:GetWorld():GetFullName():lower()==worldName then
+            if sky then return end
+            sky=candidate
+        end
+    end
+    if not sky then return end
+    local t=sky["Time of Day"]
+    if type(t)~="number" or not (t>=0 and t<=2400) then return end
+    local minute=math.floor(t*0.6)%1440
+    local result=string.format(',"gameTime":"%02d:%02d"',math.floor(minute/60),minute%60)
+    for _,body in ipairs({"Sun","Moon"}) do
+        local ok,z=pcall(function() return sky["Cached "..body.." Vector"].Z end)
+        if ok and type(z)=="number" and z>=-1 and z<=1 then
+            result=result..string.format(',"%sZ":%s',body:lower(),(string.format('%.6f',z):gsub(',', '.')))
+        end
+    end
+    return result
+end
 local function sample()
     local now = os.time()
     local fast = scanAt == now
@@ -172,6 +197,13 @@ local function sample()
     end
     local json = ',"player":' .. player
     local idle = not (ok and boat) and player:find('"x":0.000,"y":0.000,"z":0.000',1,true)
+    if idle then
+        skyJson=nil
+    elseif not fast then
+        local readOk,value=pcall(skyFrame,name)
+        skyJson=readOk and value or nil
+    end
+    if skyJson then json=json .. skyJson end
     if not idle then
         local runner = safePart("Surface Runner", false, collectRunner, controller, pawn, world)
         if runner then json = json .. ',"runner":' .. runner end

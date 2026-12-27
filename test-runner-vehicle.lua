@@ -106,3 +106,22 @@ local limited = frame()
 check(limited, "x", 12345)
 assert(not limited:find("speed") and not limited:find("yaw"), "missing motion fields")
 print("Surface Runner bridge fixtures passed")
+
+local sky=actor("Ultra_Dynamic_Sky_Voyage_C")
+sky["Cached Sun Vector"]={Z=-0.04}
+sky["Cached Moon Vector"]={Z=-0.001}
+env.FindAllOf=function(cls)
+    if cls=="Ultra_Dynamic_Sky_Voyage_C" then return {sky} end
+    return {}
+end
+for _,pair in ipairs({{0,"00:00"},{850,"08:30"},{2275,"22:45"},{2400,"00:00"},{-1},{2401}}) do
+    sky["Time of Day"]=pair[1]
+    frame()
+    assert(output:match('"gameTime":"([^"]+)"')==pair[2], "sky time")
+    if pair[2] then check(output,"sunZ",-0.04);check(output,"moonZ",-0.001) end
+end
+sky["Time of Day"]=1000
+sky.GetWorld=constant(object("World /Game/Other"))
+frame()
+assert(not output:find("gameTime"),"stale sky")
+print("Sky clock bridge fixtures passed")

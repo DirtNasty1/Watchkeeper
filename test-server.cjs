@@ -87,15 +87,15 @@ async function run(){
  assert.deepEqual(a.vessel,sample.vessel);assert.deepEqual(a.quests,sample.quests);
  assert.deepEqual((await state()).live,a);
  assert.strictEqual(position(),position(),'Unchanged bytes should reuse the parsed object');
- const next={...sample,seq:2,player:{...p,yaw:45},runner:{x:15300,y:25000,z:420,yaw:0,speed:10.5}};
+ const next={...sample,gameTime:'08:32',sunZ:-0.25,moonZ:0.2,seq:2,player:{...p,yaw:45},runner:{x:15300,y:25000,z:420,yaw:0,speed:10.5}};
  const stamp2=write(next,start+125);
  const b=await frame();
- assert.equal(b.at,stamp2);assert.equal(b.player.yaw,45);assert.ok(b.at>a.at);
+ assert.equal(b.sunZ,-0.25);assert.equal(b.moonZ,0.2);assert.equal(b.gameTime,'08:32');assert.equal(b.at,stamp2);assert.equal(b.player.yaw,45);assert.ok(b.at>a.at);
  assert.deepEqual(b.runner,{x:1.53,y:2.5,z:4.2,yaw:0,speed:10.5});
  assert.deepEqual((await state()).live,b,'Both endpoints must agree on the vehicle being driven');
- write({...sample,seq:3,player:{...p,yaw:62}},start+125);
+ write({...sample,gameTime:'24:60',seq:3,player:{...p,yaw:62}},start+125);
  const c=await frame();
- assert.equal(c.at,b.at+1,'A distinct sequence must survive a file time collision');
+ assert.equal(c.gameTime,undefined);assert.equal(c.at,b.at+1,'A distinct sequence must survive a file time collision');
  assert.equal(c.seq,3);assert.equal(c.player.yaw,62);
  assert.equal(c.runner,null,'Exiting the 8x8 must clear the previous runner reading');
  // The slow endpoint owns cargo. Verify a transfer without touching any save.
